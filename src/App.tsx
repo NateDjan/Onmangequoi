@@ -6,6 +6,7 @@ import { PublicLayout } from "./components/PublicLayout";
 import { PublicOnlyRoute } from "./components/PublicOnlyRoute";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Toaster } from "./components/ui/sonner";
+import { MobileNavigation } from "./components/MobileNavigation";
 import { ThemeProvider } from "./contexts/ThemeContext";
 
 // ── Critical route: loaded eagerly (above-the-fold) ──────────────────────────
@@ -61,6 +62,7 @@ function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        <MobileNavigation />
       </ThemeProvider>
     </ErrorBoundary>
   );

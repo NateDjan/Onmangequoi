@@ -1240,7 +1240,7 @@ function InputSection({
   const isDefaultHero = !resolved?.imageUrl;
 
   return (
-    <div className="flex-1 flex flex-col items-center px-4 py-6 md:py-10 animate-fade-in-up">
+    <div id="ingredients" className="flex-1 flex flex-col items-center px-4 py-6 md:py-10 animate-fade-in-up">
       <div className="w-full max-w-md lg:max-w-6xl space-y-0 lg:grid lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:items-start">
         {/* Hero — food photo with soft overlay + cream badge (maquette 1) */}
         <div

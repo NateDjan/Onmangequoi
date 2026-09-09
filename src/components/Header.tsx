@@ -38,8 +38,14 @@ export function Header() {
             </Button>
           </div>
 
-          {/* Center: Navigation icons */}
-          <div className="flex items-center gap-1.5">
+          {/* Mobile brand — primary navigation moves to the bottom bar */}
+          <Link to="/" className="md:hidden absolute left-1/2 -translate-x-1/2 flex items-center gap-2" aria-label="On Mange Quoi — Accueil">
+            <img src="/icon-192x192.png" alt="" className="size-8 rounded-[10px] shadow-sm" />
+            <span className="font-semibold text-[15px] tracking-tight" style={{ fontFamily: "var(--font-display)" }}>On Mange Quoi ?</span>
+          </Link>
+
+          {/* Desktop navigation icons */}
+          <div className="hidden md:flex items-center gap-1.5">
             {/* Plazam icon */}
             <Button
               variant="ghost"
@@ -114,7 +120,7 @@ export function Header() {
                 className="gap-1.5 h-9 px-3 shadow-lg shadow-primary/20"
               >
                 <UserPlus className="size-4" />
-                <span className="text-sm">{lang === "fr" ? "Connexion" : "Sign in"}</span>
+                <span className="hidden md:inline text-sm">{lang === "fr" ? "Connexion" : "Sign in"}</span>
               </Button>
             )}
           </div>
