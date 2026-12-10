@@ -21,11 +21,14 @@ import argparse
 import urllib.request
 import time
 
-sys.path.insert(0, "/work")
-
-from sdk.tools.utils_tools import ai_structured_output
-
 CONVEX_URL = "https://tame-cardinal-281.convex.cloud"
+
+def gemini_key() -> str:
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY manquant")
+    return key
+
 def fal_key() -> str:
     key = os.environ.get("FAL_KEY", "").strip()
     if not key:
@@ -125,12 +128,43 @@ La recette doit être :
 - imagePrompt en anglais, style photographique alimentaire naturel et appétissant (lumière naturelle, fond bois)
 - nom accrocheur et original, pas générique"""
 
-    result = await ai_structured_output(
-        prompt=prompt,
-        output_schema=RECIPE_SCHEMA,
-        intelligence_level="balanced",
-    )
-    return result.result
+    import httpx
+
+    key = gemini_key()
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+            headers={"Content-Type": "application/json", "x-goog-api-key": key},
+            json={
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseSchema": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "name": {"type": "STRING"},
+                            "description": {"type": "STRING"},
+                            "cookingTime": {"type": "STRING"},
+                            "difficulty": {"type": "STRING"},
+                            "servings": {"type": "STRING"},
+                            "recipeType": {"type": "STRING"},
+                            "ingredients": {"type": "ARRAY", "items": {"type": "STRING"}},
+                            "steps": {"type": "ARRAY", "items": {"type": "STRING"}},
+                            "imagePrompt": {"type": "STRING"},
+                        },
+                        "required": [
+                            "name", "description", "cookingTime", "difficulty",
+                            "servings", "recipeType", "ingredients", "steps", "imagePrompt",
+                        ],
+                    },
+                },
+            },
+        )
+    if resp.status_code != 200:
+        raise RuntimeError(f"Gemini HTTP {resp.status_code}")
+    parts = resp.json()["candidates"][0]["content"]["parts"]
+    text = "".join(part.get("text", "") for part in parts)
+    return json.loads(text)
 
 
 async def generate_image(prompt: str) -> str | None:

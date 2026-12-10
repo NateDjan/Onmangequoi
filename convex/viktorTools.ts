@@ -1,13 +1,19 @@
 /**
- * AI-powered food/recipe features — fal.ai only (Viktor out of the loop).
- * Hermes redirects all generation through fal for menus, vision & images.
+ * AI-powered food/recipe features.
+ * Text and vision use the Gemini API. Dish photos use Gemini image generation.
  */
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
 import { action, internalAction } from "./_generated/server";
-import { DISH_IMAGE_PLACEHOLDER, generateGeminiImage } from "./geminiImage";
+import { DISH_IMAGE_PLACEHOLDER, generateGeminiImage, requireGeminiKey } from "./geminiImage";
+import {
+  bytesToBase64,
+  callGeminiJson,
+  callGeminiVision,
+  type JsonSchema,
+} from "./geminiText";
 import { QUOTA_ERROR } from "./quotaPolicy";
 import type { UsageKind } from "./quotaPolicy";
 import {
@@ -17,14 +23,9 @@ import {
   isConvexStorageUrl,
   MAX_SEARCH_CHARS,
   MAX_STORAGE_ID_CHARS,
-  requireFalKey,
 } from "./quotaPolicy";
 
 declare const process: { env: Record<string, string | undefined> };
-
-function falKey(): string {
-  return requireFalKey(process.env);
-}
 
 async function gate(
   ctx: ActionCtx,
@@ -40,14 +41,6 @@ async function gate(
   return result.subjectKey;
 }
 
-// ── fal.ai any-llm (menus, search, structured recipes) ─────────────────────
-const FAL_LLM_URL = "https://fal.run/fal-ai/any-llm";
-const FAL_LLM_MODELS = [
-  "openai/gpt-4o-mini",
-  "anthropic/claude-3.5-sonnet",
-  "meta-llama/llama-3.2-3b-instruct",
-];
-
 function schemaKeysFromOutputSchema(outputSchema: {
   type?: string;
   properties?: Record<string, unknown>;
@@ -55,27 +48,11 @@ function schemaKeysFromOutputSchema(outputSchema: {
   return Object.keys(outputSchema?.properties ?? {});
 }
 
-function coerceJsonValue(raw: string): Record<string, unknown> {
-  const cleaned = raw
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-  const match = cleaned.match(/\{[\s\S]*\}/);
-  if (!match) {
-    throw new Error("Fallback LLM: no JSON object in response");
-  }
-  const parsed = JSON.parse(match[0]) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Fallback LLM: JSON root is not an object");
-  }
-  return parsed as Record<string, unknown>;
-}
-
-async function callFalStructured(
+function buildStructuredPrompt(
   prompt: string,
   inputText: string,
   outputSchema: { type?: string; properties?: Record<string, unknown> },
-): Promise<Record<string, unknown>> {
+): string {
   const keys = schemaKeysFromOutputSchema(outputSchema);
   const keyHints = keys
     .map(k => {
@@ -91,7 +68,7 @@ async function callFalStructured(
     })
     .join(", ");
 
-  const fullPrompt = `${prompt}
+  return `${prompt}
 
 DONNÉES UTILISATEUR :
 ${inputText}
@@ -101,57 +78,10 @@ FORMAT DE RÉPONSE — OBLIGATOIRE :
 - L'objet DOIT contenir EXACTEMENT ces clés : ${keyHints || "(voir le schéma fourni)"}.
 - Les tableaux (ingredients, steps, extras) sont des arrays de strings.
 - servings et calories sont des entiers.`;
-
-  let lastErr: unknown = null;
-  for (const model of FAL_LLM_MODELS) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 55_000);
-      let response: Response;
-      try {
-        response = await fetch(FAL_LLM_URL, {
-          method: "POST",
-          headers: {
-            Authorization: `Key ${falKey()}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model,
-            prompt: fullPrompt,
-          }),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timeoutId);
-      }
-
-      if (!response.ok) {
-        const body = await response.text();
-        throw new Error(
-          `fal LLM HTTP ${response.status}: ${body.slice(0, 300)}`,
-        );
-      }
-      const data = (await response.json()) as {
-        output?: string;
-        error?: string | null;
-      };
-      if (data.error) throw new Error(String(data.error));
-      const out = (data.output ?? "").trim();
-      if (!out) throw new Error(`fal LLM empty output (model=${model})`);
-      return coerceJsonValue(out);
-    } catch (e) {
-      lastErr = e;
-      console.error(`[fal-llm-fallback] model=${model} failed:`, e);
-    }
-  }
-  throw new Error(
-    `Fallback LLM failed: ${lastErr instanceof Error ? lastErr.message : String(lastErr)}`,
-  );
 }
 
 /**
- * Structured AI via fal.ai only — Viktor is out of the loop.
- * Hermes/fal owns all recipe & menu generation.
+ * Structured recipe JSON. Prompts stay the same; the provider is Gemini.
  */
 async function callStructuredAI(args: {
   prompt: string;
@@ -160,15 +90,15 @@ async function callStructuredAI(args: {
   intelligence_level?: string;
 }): Promise<{ result: Record<string, unknown> | null; error: string | null }> {
   try {
-    const result = await callFalStructured(
-      args.prompt,
-      args.input_text,
-      args.output_schema,
-    );
+    const result = await callGeminiJson({
+      prompt: buildStructuredPrompt(args.prompt, args.input_text, args.output_schema),
+      schema: args.output_schema as JsonSchema,
+      apiKey: requireGeminiKey(process.env),
+    });
     return { result, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    console.error("[structured-ai] fal-only path failed:", msg);
+    console.error("[structured-ai] gemini path failed:", msg);
     return { result: null, error: msg };
   }
 }
@@ -1019,13 +949,12 @@ export const getStorageUrl = action({
   },
 });
 
-// Legacy no-op: photo analysis is done client-side via analyzePhotoDirectly (fal).
+// Legacy no-op: photo analysis is done via analyzePhotoDirectly.
 // Kept so old clients calling triggerPhotoAnalysis don't crash.
 export const triggerPhotoAnalysis = action({
   args: {},
   returns: v.object({ triggered: v.boolean() }),
   handler: async () => {
-    // Viktor cron removed — real path is analyzePhotoDirectly (fal vision).
     return { triggered: false };
   },
 });
@@ -1041,8 +970,31 @@ interface FoodItem {
   category: string;
 }
 
-// ── fal.ai vision: fast, direct, no agent startup ──────────────────────────
-const FAL_VISION_URL = "https://fal.run/fal-ai/any-llm/vision";
+const FOOD_ITEM_SCHEMA: JsonSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      name: { type: "string" },
+      confidence: { type: "string" },
+      category: { type: "string" },
+    },
+    required: ["name", "confidence", "category"],
+  },
+};
+
+async function loadInlineImage(
+  imageUrl: string,
+): Promise<{ base64: string; mimeType: string }> {
+  const response = await fetch(imageUrl);
+  if (!response.ok) {
+    throw new Error(`Lecture photo impossible (${response.status})`);
+  }
+  const headerType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+  const mimeType = headerType.startsWith("image/") ? headerType : "image/jpeg";
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  return { base64: bytesToBase64(bytes), mimeType };
+}
 
 async function analyzeFoodImage(imageUrl: string): Promise<FoodItem[]> {
   const prompt = `Tu es un expert en reconnaissance d'aliments et en lecture de tickets de caisse / reçus de supermarché. Analyse cette image et identifie TOUS les produits alimentaires.
@@ -1065,46 +1017,16 @@ RÈGLES IMPORTANTES :
 Réponds UNIQUEMENT avec un tableau JSON valide, sans markdown, sans autre texte :
 [{"name": "Tomates cerises", "confidence": "haute", "category": "légume"}, ...]`;
 
-  // Hard timeout: 25s — if fal.ai doesn't respond in time, throw so the caller marks "error"
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 25_000);
-
-  let response: Response;
-  try {
-    response = await fetch(FAL_VISION_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Key ${falKey()}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        prompt,
-        image_url: imageUrl,
-      }),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeoutId);
-  }
-
-  if (!response.ok) {
-    throw new Error(`fal.ai vision error: ${response.status}`);
-  }
-
-  const data = (await response.json()) as { output?: string; error?: string };
-  if (data.error) throw new Error(data.error);
-
-  const raw = (data.output ?? "").trim();
-
-  // Extract JSON array from the response (may contain markdown fences)
-  const jsonMatch = raw.match(/\[[\s\S]*\]/);
-  if (!jsonMatch) {
-    console.error("No JSON array in fal vision response:", raw.slice(0, 300));
-    return [];
-  }
-
-  const parsed = JSON.parse(jsonMatch[0]) as Array<{
+  const image = await loadInlineImage(imageUrl);
+  const parsedJson = await callGeminiVision({
+    prompt,
+    imageBase64: image.base64,
+    mimeType: image.mimeType,
+    schema: FOOD_ITEM_SCHEMA,
+    apiKey: requireGeminiKey(process.env),
+    timeoutMs: 25_000,
+  });
+  const parsed = (Array.isArray(parsedJson) ? parsedJson : []) as Array<{
     name: string;
     confidence?: string;
     category?: string;
@@ -1397,41 +1319,45 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
 {"error": "Impossible d'identifier un plat dans cette image"}`;
 
     try {
-      const response = await fetch(FAL_VISION_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Key ${falKey()}`,
-          "Content-Type": "application/json",
+      const image = await loadInlineImage(imageUrl);
+      const parsedJson = await callGeminiVision({
+        prompt,
+        imageBase64: image.base64,
+        mimeType: image.mimeType,
+        schema: {
+          type: "object",
+          properties: {
+            dishName: { type: "string" },
+            description: { type: "string" },
+            servings: { type: "integer" },
+            prepTime: { type: "integer" },
+            cookTime: { type: "integer" },
+            ingredients: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  quantity: { type: "string" },
+                  name: { type: "string" },
+                },
+              },
+            },
+            steps: { type: "array", items: { type: "string" } },
+            tips: { type: "string" },
+            imagePrompt: { type: "string" },
+            error: { type: "string" },
+          },
         },
-        body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
-          prompt,
-          image_url: imageUrl,
-        }),
+        apiKey: requireGeminiKey(process.env),
+        timeoutMs: 25_000,
       });
-
-      if (!response.ok) {
-        throw new Error(`Vision API error: ${response.status}`);
-      }
-
-      const data = (await response.json()) as {
-        output?: string;
-        error?: string;
-      };
-      if (data.error) throw new Error(data.error);
-
-      const raw = (data.output ?? "").trim();
-
-      // Extract JSON from response (may have markdown fences)
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
+      if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
         return {
           success: false as const,
           error: "Impossible d'identifier un plat dans cette image",
         };
       }
-
-      const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+      const parsed = parsedJson as Record<string, unknown>;
 
       if (parsed.error) {
         return { success: false as const, error: parsed.error as string };
@@ -1472,7 +1398,7 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
   },
 });
 
-// Quick AI answer via fal (no Viktor)
+// Quick AI answer via Gemini
 export const quickAiSearch = action({
   args: { query: v.string() },
   returns: v.string(),
@@ -1481,22 +1407,31 @@ export const quickAiSearch = action({
     if (!userId) throw new Error("Non authentifié");
     assertBoundedText(query, MAX_SEARCH_CHARS, "Question");
     await gate(ctx, undefined, "searches");
-    const result = await callFalStructured(
-      "Tu es un assistant culinaire. Réponds de façon concise et utile en français.",
-      query,
-      {
+    const result = await callGeminiJson({
+      prompt: `Tu es un assistant culinaire. Réponds de façon concise et utile en français.
+
+DONNÉES UTILISATEUR :
+${query}
+
+FORMAT DE RÉPONSE — OBLIGATOIRE :
+- Réponds UNIQUEMENT avec un objet JSON valide (pas de markdown, pas de texte hors JSON).
+- L'objet DOIT contenir EXACTEMENT ces clés : answer (string).
+- Les tableaux (ingredients, steps, extras) sont des arrays de strings.
+- servings et calories sont des entiers.`,
+      schema: {
         type: "object",
         properties: {
           answer: { type: "string", description: "Réponse courte et utile" },
         },
       },
-    );
+      apiKey: requireGeminiKey(process.env),
+    });
     return String(result.answer ?? JSON.stringify(result));
   },
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Image generation queue — fal.ai + Pollinations (no Viktor)
+// Image generation queue — Gemini images stored in Convex
 //
 // processPendingImages  — internalAction, scheduled after fetchAndStoreMenuImages
 // retryPendingImages    — public action (manual unblock / curl)
