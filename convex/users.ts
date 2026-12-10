@@ -1,11 +1,26 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
 
 export const getById = query({
   args: { userId: v.id("users") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      email: v.union(v.string(), v.null()),
+      name: v.union(v.string(), v.null()),
+    }),
+  ),
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.userId);
+    const caller = await getAuthUserId(ctx);
+    if (!caller || caller !== args.userId) return null;
+    const user = await ctx.db.get(args.userId);
+    if (!user) return null;
+    const record = user as { email?: string; name?: string };
+    return {
+      email: record.email ?? null,
+      name: record.name ?? null,
+    };
   },
 });
 

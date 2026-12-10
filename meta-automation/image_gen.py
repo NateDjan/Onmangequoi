@@ -14,7 +14,11 @@ Usage:
 import asyncio, hashlib, os, sys, urllib.parse, traceback
 from pathlib import Path
 
-FAL_KEY = "17bcb4c4-5cb9-4d73-9388-fca3d3df4d8d:48c41bc54ce90d8b27a3dcad90d5e5d8"
+def _fal_key() -> str:
+    key = os.environ.get("FAL_KEY", "").strip()
+    if not key:
+        raise RuntimeError("FAL_KEY manquant : définis la variable d'environnement FAL_KEY.")
+    return key
 
 
 async def _generate_fal(prompt: str, width: int, height: int, suffix: str) -> tuple[str, str]:
@@ -32,7 +36,7 @@ async def _generate_fal(prompt: str, width: int, height: int, suffix: str) -> tu
         resp = await client.post(
             "https://fal.run/fal-ai/flux/schnell",
             headers={
-                "Authorization": f"Key {FAL_KEY}",
+                "Authorization": f"Key {_fal_key()}",
                 "Content-Type": "application/json",
             },
             json={

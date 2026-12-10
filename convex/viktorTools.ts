@@ -2,17 +2,44 @@
  * AI-powered food/recipe features — fal.ai only (Viktor out of the loop).
  * Hermes redirects all generation through fal for menus, vision & images.
  */
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import { action, internalAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
+import type { ActionCtx } from "./_generated/server";
+import { action, internalAction } from "./_generated/server";
+import type { UsageKind } from "./quotaPolicy";
+import {
+  assertBoundedText,
+  assertImageBatch,
+  assertSuggestInput,
+  isConvexStorageUrl,
+  MAX_SEARCH_CHARS,
+  MAX_STORAGE_ID_CHARS,
+  requireFalKey,
+} from "./quotaPolicy";
 
 declare const process: { env: Record<string, string | undefined> };
 
+function falKey(): string {
+  return requireFalKey(process.env);
+}
+
+async function gate(
+  ctx: ActionCtx,
+  anonSession: string | undefined,
+  kind: UsageKind,
+): Promise<string> {
+  const userId = await getAuthUserId(ctx);
+  const result = await ctx.runMutation(internal.aiAccess.consume, {
+    userId,
+    anonSession,
+    kind,
+  });
+  return result.subjectKey;
+}
+
 // ── fal.ai any-llm (menus, search, structured recipes) ─────────────────────
 const FAL_LLM_URL = "https://fal.run/fal-ai/any-llm";
-const FAL_KEY_VALUE =
-  process.env.FAL_KEY ??
-  "17bcb4c4-5cb9-4d73-9388-fca3d3df4d8d:48c41bc54ce90d8b27a3dcad90d5e5d8";
 const FAL_LLM_MODELS = [
   "openai/gpt-4o-mini",
   "anthropic/claude-3.5-sonnet",
@@ -49,7 +76,7 @@ async function callFalStructured(
 ): Promise<Record<string, unknown>> {
   const keys = schemaKeysFromOutputSchema(outputSchema);
   const keyHints = keys
-    .map((k) => {
+    .map(k => {
       const prop = (outputSchema.properties?.[k] ?? {}) as {
         type?: string;
         items?: { type?: string };
@@ -83,7 +110,7 @@ FORMAT DE RÉPONSE — OBLIGATOIRE :
         response = await fetch(FAL_LLM_URL, {
           method: "POST",
           headers: {
-            Authorization: `Key ${FAL_KEY_VALUE}`,
+            Authorization: `Key ${falKey()}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
@@ -98,7 +125,9 @@ FORMAT DE RÉPONSE — OBLIGATOIRE :
 
       if (!response.ok) {
         const body = await response.text();
-        throw new Error(`fal LLM HTTP ${response.status}: ${body.slice(0, 300)}`);
+        throw new Error(
+          `fal LLM HTTP ${response.status}: ${body.slice(0, 300)}`,
+        );
       }
       const data = (await response.json()) as {
         output?: string;
@@ -150,21 +179,57 @@ async function callStructuredAI(args: {
 
 function makeRecipeSchema(prefix: string) {
   return {
-    [`${prefix}_name`]: { type: "string", description: "Nom appétissant du plat" },
-    [`${prefix}_type`]: { type: "string", description: "Type de plat : exactement l'une de ces valeurs : 'peu calorique', 'classique', 'gourmande'" },
-    [`${prefix}_description`]: { type: "string", description: "Description courte et alléchante (2-3 phrases)" },
-    [`${prefix}_time`]: { type: "string", description: "Temps total de préparation et cuisson (ex: 30 min, 1h15)" },
-    [`${prefix}_difficulty`]: { type: "string", description: "Facile, Moyen ou Difficile" },
-    [`${prefix}_servings`]: { type: "integer", description: "Nombre de portions" },
-    [`${prefix}_ingredients`]: { type: "array", items: { type: "string" }, description: "Liste des ingrédients avec quantités" },
-    [`${prefix}_steps`]: { type: "array", items: { type: "string" }, description: "Étapes de préparation" },
+    [`${prefix}_name`]: {
+      type: "string",
+      description: "Nom appétissant du plat",
+    },
+    [`${prefix}_type`]: {
+      type: "string",
+      description:
+        "Type de plat : exactement l'une de ces valeurs : 'peu calorique', 'classique', 'gourmande'",
+    },
+    [`${prefix}_description`]: {
+      type: "string",
+      description: "Description courte et alléchante (2-3 phrases)",
+    },
+    [`${prefix}_time`]: {
+      type: "string",
+      description: "Temps total de préparation et cuisson (ex: 30 min, 1h15)",
+    },
+    [`${prefix}_difficulty`]: {
+      type: "string",
+      description: "Facile, Moyen ou Difficile",
+    },
+    [`${prefix}_servings`]: {
+      type: "integer",
+      description: "Nombre de portions",
+    },
+    [`${prefix}_ingredients`]: {
+      type: "array",
+      items: { type: "string" },
+      description: "Liste des ingrédients avec quantités",
+    },
+    [`${prefix}_steps`]: {
+      type: "array",
+      items: { type: "string" },
+      description: "Étapes de préparation",
+    },
     [`${prefix}_imagePrompt`]: {
       type: "string",
       description:
         "English food-photo prompt. MUST name the real carb/protein of THIS recipe (e.g. cooked rice grains if rice, pasta shapes if pasta). List the visible ingredients. FORBID wrong starches (no pasta if recipe is rice). Plate: large wide-rimmed white porcelain plate, entire plate visible, wide shot, 45° elevated, never close-up, never small bowl.",
     },
-    [`${prefix}_extras`]: { type: "array", items: { type: "string" }, description: "1-2 ingrédients supplémentaires optionnels qui amélioreraient le plat (ex: 'Parmesan pour garnir', 'Citron pour le jus'). Vide si le plat est déjà complet." },
-    [`${prefix}_calories`]: { type: "integer", description: "Estimation des calories par portion (kcal). Donne un chiffre réaliste basé sur les ingrédients." },
+    [`${prefix}_extras`]: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "1-2 ingrédients supplémentaires optionnels qui amélioreraient le plat (ex: 'Parmesan pour garnir', 'Citron pour le jus'). Vide si le plat est déjà complet.",
+    },
+    [`${prefix}_calories`]: {
+      type: "integer",
+      description:
+        "Estimation des calories par portion (kcal). Donne un chiffre réaliste basé sur les ingrédients.",
+    },
   };
 }
 
@@ -176,7 +241,10 @@ const PLATE_STYLE_SUFFIX =
 function cleanIngredientLabel(raw: string): string {
   return raw
     .replace(/^\s*[-•*]+\s*/, "")
-    .replace(/^\d+[.,]?\d*\s*(g|kg|ml|cl|l|mg|c\.?à\.?[sc]\.?|cs|cc|tasse|cups?|tbsp|tsp|oz|lb)?\s*/i, "")
+    .replace(
+      /^\d+[.,]?\d*\s*(g|kg|ml|cl|l|mg|c\.?à\.?[sc]\.?|cs|cc|tasse|cups?|tbsp|tsp|oz|lb)?\s*/i,
+      "",
+    )
     .replace(/\([^)]*\)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -186,7 +254,10 @@ function cleanIngredientLabel(raw: string): string {
  * Detect main starch / protein markers so we can forbid substitutions
  * that flux tends to invent (pasta instead of rice, noodles instead of grains, etc.).
  */
-function ingredientFidelityDirectives(dishName: string, ingredients: string[]): {
+function ingredientFidelityDirectives(
+  dishName: string,
+  ingredients: string[],
+): {
   mustShow: string[];
   forbid: string[];
 } {
@@ -194,18 +265,32 @@ function ingredientFidelityDirectives(dishName: string, ingredients: string[]): 
   const mustShow: string[] = [];
   const forbid: string[] = [];
 
-  const has = (...words: string[]) => words.some((w) => blob.includes(w));
+  const has = (...words: string[]) => words.some(w => blob.includes(w));
 
   // Starches — mutually exclusive when only one is present
   const hasRice = has("riz", "rice", "risotto", "basmati", "thaï", "thai");
-  const hasPasta = has("pâte", "pate", "pasta", "spaghetti", "tagliatelle", "penne", "nouille", "noodle", "linguine", "fusilli", "macaroni");
+  const hasPasta = has(
+    "pâte",
+    "pate",
+    "pasta",
+    "spaghetti",
+    "tagliatelle",
+    "penne",
+    "nouille",
+    "noodle",
+    "linguine",
+    "fusilli",
+    "macaroni",
+  );
   const hasPotato = has("pomme de terre", "patate", "potato", "frite", "purée");
   const hasQuinoa = has("quinoa");
   const hasCouscous = has("couscous", "boulgour", "bulgur", "semoule");
   const hasBread = has("pain", "bread", "toast", "bagel");
 
   if (hasRice && !hasPasta) {
-    mustShow.push("clearly visible cooked rice grains (not pasta, not noodles)");
+    mustShow.push(
+      "clearly visible cooked rice grains (not pasta, not noodles)",
+    );
     forbid.push(
       "pasta",
       "spaghetti",
@@ -239,14 +324,26 @@ function ingredientFidelityDirectives(dishName: string, ingredients: string[]): 
   if (has("poulet", "chicken")) mustShow.push("chicken pieces");
   if (has("saumon", "salmon")) mustShow.push("salmon fillet");
   if (has("boeuf", "bœuf", "beef", "steak")) mustShow.push("beef");
-  if (has("porc", "pork", "jambon", "lardon")) mustShow.push("pork / ham as specified");
+  if (has("porc", "pork", "jambon", "lardon"))
+    mustShow.push("pork / ham as specified");
   if (has("canard", "duck", "magret")) mustShow.push("duck / magret");
   if (has("crevette", "shrimp", "gambas")) mustShow.push("shrimp");
   if (has("thon", "tuna")) mustShow.push("tuna");
   if (has("tofu")) mustShow.push("tofu");
   if (has("œuf", "oeuf", "egg", "omelette")) mustShow.push("egg");
   if (has("feta")) mustShow.push("feta cheese cubes/crumbs");
-  if (has("fromage", "cheese", "parmesan", "mozza", "emmental", "chèvre", "chevre") && !has("feta")) {
+  if (
+    has(
+      "fromage",
+      "cheese",
+      "parmesan",
+      "mozza",
+      "emmental",
+      "chèvre",
+      "chevre",
+    ) &&
+    !has("feta")
+  ) {
     mustShow.push("cheese as specified");
   }
 
@@ -275,10 +372,15 @@ function buildStrictFoodImagePrompt(
   ingredients: string[],
   llmHint?: string,
 ): string {
-  const cleaned = ingredients.map(cleanIngredientLabel).filter((s) => s.length > 1).slice(0, 12);
+  const cleaned = ingredients
+    .map(cleanIngredientLabel)
+    .filter(s => s.length > 1)
+    .slice(0, 12);
   const { mustShow, forbid } = ingredientFidelityDirectives(dishName, cleaned);
   const ingredientList =
-    cleaned.length > 0 ? cleaned.join(", ") : "only the ingredients implied by the dish name";
+    cleaned.length > 0
+      ? cleaned.join(", ")
+      : "only the ingredients implied by the dish name";
 
   const hint = (llmHint || "")
     .replace(/```[\s\S]*?```/g, " ")
@@ -316,22 +418,43 @@ function enforceImagePromptStyle(
     return buildStrictFoodImagePrompt(dishName, ingredients ?? [], prompt);
   }
   const lower = prompt.toLowerCase();
-  if (lower.includes("wide-rimmed") && lower.includes("entire plate")) return prompt;
+  if (lower.includes("wide-rimmed") && lower.includes("entire plate"))
+    return prompt;
   const stripped = prompt
     .replace(/, served on a large wide-rimmed.*$/i, "")
     .replace(/, (photographed|shot) at a 45.*$/i, "");
   return stripped + PLATE_STYLE_SUFFIX;
 }
 
-function extractRecipe(data: Record<string, unknown>, prefix: string, fallbackType: string) {
-  const rawType = String(data[`${prefix}_type`] || fallbackType).toLowerCase().trim();
+function extractRecipe(
+  data: Record<string, unknown>,
+  prefix: string,
+  fallbackType: string,
+) {
+  const rawType = String(data[`${prefix}_type`] || fallbackType)
+    .toLowerCase()
+    .trim();
   // Normalize to one of the 3 valid types
   let type = fallbackType;
-  if (rawType.includes("calor") || rawType.includes("light") || rawType.includes("léger") || rawType.includes("régime")) {
+  if (
+    rawType.includes("calor") ||
+    rawType.includes("light") ||
+    rawType.includes("léger") ||
+    rawType.includes("régime")
+  ) {
     type = "peu calorique";
-  } else if (rawType.includes("sport") || rawType.includes("prot") || rawType.includes("énergie") || rawType.includes("muscle")) {
+  } else if (
+    rawType.includes("sport") ||
+    rawType.includes("prot") ||
+    rawType.includes("énergie") ||
+    rawType.includes("muscle")
+  ) {
     type = "sport";
-  } else if (rawType.includes("gourm") || rawType.includes("indulg") || rawType.includes("riche")) {
+  } else if (
+    rawType.includes("gourm") ||
+    rawType.includes("indulg") ||
+    rawType.includes("riche")
+  ) {
     type = "gourmande";
   }
   const name = String(data[`${prefix}_name`] || "Plat du chef");
@@ -342,15 +465,27 @@ function extractRecipe(data: Record<string, unknown>, prefix: string, fallbackTy
   return {
     name,
     type,
-    description: String(data[`${prefix}_description`] || "Un délicieux plat à découvrir !"),
+    description: String(
+      data[`${prefix}_description`] || "Un délicieux plat à découvrir !",
+    ),
     cookingTime: String(data[`${prefix}_time`] || "30 min"),
     difficulty: String(data[`${prefix}_difficulty`] || "Moyen"),
-    servings: typeof data[`${prefix}_servings`] === "number" ? (data[`${prefix}_servings`] as number) : 4,
+    servings:
+      typeof data[`${prefix}_servings`] === "number"
+        ? (data[`${prefix}_servings`] as number)
+        : 4,
     ingredients,
-    steps: Array.isArray(data[`${prefix}_steps`]) ? (data[`${prefix}_steps`] as string[]).map(String) : [],
+    steps: Array.isArray(data[`${prefix}_steps`])
+      ? (data[`${prefix}_steps`] as string[]).map(String)
+      : [],
     imagePrompt: enforceImagePromptStyle(llmImagePrompt, name, ingredients),
-    extras: Array.isArray(data[`${prefix}_extras`]) ? (data[`${prefix}_extras`] as string[]).map(String) : [],
-    calories: typeof data[`${prefix}_calories`] === "number" ? (data[`${prefix}_calories`] as number) : undefined,
+    extras: Array.isArray(data[`${prefix}_extras`])
+      ? (data[`${prefix}_extras`] as string[]).map(String)
+      : [],
+    calories:
+      typeof data[`${prefix}_calories`] === "number"
+        ? (data[`${prefix}_calories`] as number)
+        : undefined,
   };
 }
 
@@ -378,24 +513,53 @@ function makeWeeklySchema(slots: string[]) {
   const props: Record<string, unknown> = {};
   for (const slot of slots) {
     const p = `slot_${slot}`;
-    props[`${p}_name`] = { type: "string", description: "Nom appétissant du plat" };
-    props[`${p}_description`] = { type: "string", description: "Description courte (1-2 phrases)" };
-    props[`${p}_time`] = { type: "string", description: "Temps de préparation (ex: 20 min)" };
-    props[`${p}_difficulty`] = { type: "string", description: "Facile, Moyen ou Difficile" };
-    props[`${p}_servings`] = { type: "integer", description: "Nombre de portions" };
-    props[`${p}_ingredients`] = { type: "array", items: { type: "string" }, description: "Ingrédients avec quantités" };
-    props[`${p}_steps`] = { type: "array", items: { type: "string" }, description: "Étapes de préparation" };
+    props[`${p}_name`] = {
+      type: "string",
+      description: "Nom appétissant du plat",
+    };
+    props[`${p}_description`] = {
+      type: "string",
+      description: "Description courte (1-2 phrases)",
+    };
+    props[`${p}_time`] = {
+      type: "string",
+      description: "Temps de préparation (ex: 20 min)",
+    };
+    props[`${p}_difficulty`] = {
+      type: "string",
+      description: "Facile, Moyen ou Difficile",
+    };
+    props[`${p}_servings`] = {
+      type: "integer",
+      description: "Nombre de portions",
+    };
+    props[`${p}_ingredients`] = {
+      type: "array",
+      items: { type: "string" },
+      description: "Ingrédients avec quantités",
+    };
+    props[`${p}_steps`] = {
+      type: "array",
+      items: { type: "string" },
+      description: "Étapes de préparation",
+    };
     props[`${p}_imagePrompt`] = {
       type: "string",
       description:
         "English food-photo prompt naming the REAL ingredients of this meal (rice if rice, pasta if pasta — never swap). Large wide-rimmed white porcelain plate, entire plate visible, wide shot, never close-up.",
     };
-    props[`${p}_calories`] = { type: "integer", description: "Estimation calories par portion (kcal)" };
+    props[`${p}_calories`] = {
+      type: "integer",
+      description: "Estimation calories par portion (kcal)",
+    };
   }
   return props;
 }
 
-function extractWeeklyRecipe(data: Record<string, unknown>, slot: string): Menu {
+function extractWeeklyRecipe(
+  data: Record<string, unknown>,
+  slot: string,
+): Menu {
   const p = `slot_${slot}`;
   const name = String(data[`${p}_name`] || "Plat du chef");
   const ingredients = Array.isArray(data[`${p}_ingredients`])
@@ -408,12 +572,20 @@ function extractWeeklyRecipe(data: Record<string, unknown>, slot: string): Menu 
     description: String(data[`${p}_description`] || ""),
     cookingTime: String(data[`${p}_time`] || "30 min"),
     difficulty: String(data[`${p}_difficulty`] || "Facile"),
-    servings: typeof data[`${p}_servings`] === "number" ? (data[`${p}_servings`] as number) : 4,
+    servings:
+      typeof data[`${p}_servings`] === "number"
+        ? (data[`${p}_servings`] as number)
+        : 4,
     ingredients,
-    steps: Array.isArray(data[`${p}_steps`]) ? (data[`${p}_steps`] as string[]).map(String) : [],
+    steps: Array.isArray(data[`${p}_steps`])
+      ? (data[`${p}_steps`] as string[]).map(String)
+      : [],
     imagePrompt: enforceImagePromptStyle(llmImagePrompt, name, ingredients),
     extras: [],
-    calories: typeof data[`${p}_calories`] === "number" ? (data[`${p}_calories`] as number) : undefined,
+    calories:
+      typeof data[`${p}_calories`] === "number"
+        ? (data[`${p}_calories`] as number)
+        : undefined,
   };
 }
 
@@ -421,7 +593,10 @@ function extractWeeklyRecipe(data: Record<string, unknown>, slot: string): Menu 
 // "classique" | "allege" | "sport" | "gourmand"
 // "custom" is generated when user fills "envie particulière"
 
-const RECIPE_TYPE_PROMPTS: Record<string, { label: string; desc: string; fallback: string }> = {
+const RECIPE_TYPE_PROMPTS: Record<
+  string,
+  { label: string; desc: string; fallback: string }
+> = {
   classique: {
     label: "Classique",
     desc: "un plat familial traditionnel, bien équilibré, savoureux et accessible à tous",
@@ -447,12 +622,16 @@ const RECIPE_TYPE_PROMPTS: Record<string, { label: string; desc: string; fallbac
 // Dietary constraint labels for prompt injection
 const DIETARY_CONSTRAINT_LABELS: Record<string, string> = {
   vegetarien: "Végétarien — pas de viande ni poisson",
-  vegan: "Végan — aucun produit animal (pas de viande, poisson, œufs, lait, beurre, fromage, miel)",
+  vegan:
+    "Végan — aucun produit animal (pas de viande, poisson, œufs, lait, beurre, fromage, miel)",
   halal: "Halal — pas de porc, pas d'alcool, viande halal uniquement",
   casher: "Casher — pas de porc, pas de crustacés, pas de mélange viande/lait",
-  sans_porc: "Sans porc — aucun produit à base de porc (jambon, lardons, saucisse, etc.)",
-  sans_gluten: "Sans gluten — pas de blé, orge, seigle, avoine (sauf certifié sans gluten)",
-  sans_lactose: "Sans lactose — pas de lait, crème, beurre, fromage (sauf sans lactose)",
+  sans_porc:
+    "Sans porc — aucun produit à base de porc (jambon, lardons, saucisse, etc.)",
+  sans_gluten:
+    "Sans gluten — pas de blé, orge, seigle, avoine (sauf certifié sans gluten)",
+  sans_lactose:
+    "Sans lactose — pas de lait, crème, beurre, fromage (sauf sans lactose)",
   sans_fruits_de_mer: "Sans fruits de mer ni crustacés",
   sans_noix: "Sans noix ni arachides — aucun fruit à coque",
   sans_oeufs: "Sans œufs",
@@ -467,6 +646,7 @@ export const suggestMenus = action({
     recipeTypes: v.optional(v.array(v.string())), // e.g. ["classique", "gourmand"]
     dietaryConstraints: v.optional(v.array(v.string())), // e.g. ["halal", "sans_gluten"]
     servings: v.optional(v.number()), // number of people
+    anonSession: v.optional(v.string()),
   },
   returns: v.object({
     menus: v.array(
@@ -488,16 +668,47 @@ export const suggestMenus = action({
       }),
     ),
   }),
-  handler: async (ctx, { ingredients, preferences, planMode = "single", recipeTypes, dietaryConstraints, servings }) => {
+  handler: async (
+    ctx,
+    {
+      ingredients,
+      preferences,
+      planMode = "single",
+      recipeTypes,
+      dietaryConstraints,
+      servings,
+      anonSession,
+    },
+  ) => {
+    assertSuggestInput({
+      ingredients,
+      preferences,
+      planMode,
+      recipeTypes,
+      dietaryConstraints,
+      servings,
+    });
+    await gate(ctx, anonSession, "suggestionAttempts");
+    const commitMenus = async <T extends { menus: unknown }>(
+      payload: T,
+    ): Promise<T> => {
+      await gate(ctx, anonSession, "suggestions");
+      return payload;
+    };
+
     // Build dietary constraints prompt section
     const constraintsList = (dietaryConstraints ?? [])
-      .map((c) => DIETARY_CONSTRAINT_LABELS[c])
+      .map(c => DIETARY_CONSTRAINT_LABELS[c])
       .filter(Boolean);
-    const constraintsPrompt = constraintsList.length > 0
-      ? `\n\nCONTRAINTES ALIMENTAIRES OBLIGATOIRES (à respecter impérativement) :\n${constraintsList.map((c) => `- ${c}`).join("\n")}\n- Si un ingrédient fourni par l'utilisateur contrevient à une contrainte, NE L'UTILISE PAS dans la recette.`
-      : "";
+    const constraintsPrompt =
+      constraintsList.length > 0
+        ? `\n\nCONTRAINTES ALIMENTAIRES OBLIGATOIRES (à respecter impérativement) :\n${constraintsList.map(c => `- ${c}`).join("\n")}\n- Si un ingrédient fourni par l'utilisateur contrevient à une contrainte, NE L'UTILISE PAS dans la recette.`
+        : "";
 
-    const servingsText = servings && servings !== 4 ? `\nNombre de personnes : ${servings} (adapte les quantités en conséquence)` : "";
+    const servingsText =
+      servings && servings !== 4
+        ? `\nNombre de personnes : ${servings} (adapte les quantités en conséquence)`
+        : "";
     const inputText = `Ingrédients disponibles : ${ingredients}${servingsText}${preferences ? `\n\nEnvies / préférences : ${preferences}` : ""}${constraintsPrompt}`;
 
     if (planMode === "single") {
@@ -521,8 +732,17 @@ export const suggestMenus = action({
           throw new Error(aiResponse.error ?? "Impossible de générer le menu");
         }
 
-        const singleMenu: Array<ReturnType<typeof extractRecipe> & { slot: undefined; chefName?: string; chefInspired?: boolean }> = [
-          { ...extractRecipe(aiResponse.result, "recipe1", "classique"), slot: undefined },
+        const singleMenu: Array<
+          ReturnType<typeof extractRecipe> & {
+            slot: undefined;
+            chefName?: string;
+            chefInspired?: boolean;
+          }
+        > = [
+          {
+            ...extractRecipe(aiResponse.result, "recipe1", "classique"),
+            slot: undefined,
+          },
         ];
 
         // ── Chef recipe matching for single-recipe mode too ──
@@ -533,11 +753,17 @@ export const suggestMenus = action({
 
         if (singleIngList.length >= 2) {
           try {
-            const singleChefMatches = await ctx.runQuery(api.chefRecipes.findMatches, {
-              userIngredients: singleIngList,
-              limit: 1,
-            });
-            console.log("[chef-match-single] Found matches:", singleChefMatches.length);
+            const singleChefMatches = await ctx.runQuery(
+              api.chefRecipes.findMatches,
+              {
+                userIngredients: singleIngList,
+                limit: 1,
+              },
+            );
+            console.log(
+              "[chef-match-single] Found matches:",
+              singleChefMatches.length,
+            );
             if (singleChefMatches.length > 0) {
               const chef = singleChefMatches[0];
               singleMenu.push({
@@ -551,7 +777,9 @@ export const suggestMenus = action({
                 steps: chef.steps,
                 imagePrompt: buildStrictFoodImagePrompt(
                   chef.name,
-                  Array.isArray(chef.ingredients) ? chef.ingredients.map(String) : [],
+                  Array.isArray(chef.ingredients)
+                    ? chef.ingredients.map(String)
+                    : [],
                   chef.imagePrompt,
                 ),
                 extras: [] as string[],
@@ -566,14 +794,13 @@ export const suggestMenus = action({
           }
         }
 
-        return { menus: singleMenu };
+        return await commitMenus({ menus: singleMenu });
       }
 
       // ── Determine which recipe types to generate ──
       // Default: only "classique" if no preference saved; use saved preferences otherwise
-      const typesToGenerate: string[] = (recipeTypes && recipeTypes.length > 0)
-        ? recipeTypes
-        : ["classique"];
+      const typesToGenerate: string[] =
+        recipeTypes && recipeTypes.length > 0 ? recipeTypes : ["classique"];
 
       // Build dynamic prompt for each selected type
       const recipeEntries = typesToGenerate.map((t, i) => {
@@ -587,7 +814,7 @@ export const suggestMenus = action({
         .join("\n");
 
       const recipeCount = recipeEntries.length;
-      const recipeKeys = recipeEntries.map((r) => r.key).join(", ");
+      const recipeKeys = recipeEntries.map(r => r.key).join(", ");
 
       const prompt = `Tu es un chef cuisinier. Propose exactement ${recipeCount} recette${recipeCount > 1 ? "s" : ""} en utilisant STRICTEMENT les ingrédients fournis par l'utilisateur.\n\nRÈGLE SUR LES TYPES — OBLIGATOIRE :\n${typeRules}\n\nRÈGLES SUR LES RECETTES :\n- Propose des recettes CLASSIQUES et TRADITIONNELLES en priorité (plats familiaux du quotidien, cuisine française ou internationale bien connue). Évite les recettes trop originales ou exotiques sauf si l'utilisateur le demande.\n- Chaque recette doit avoir un nom reconnaissable (Poulet rôti, Pâtes carbonara, Salade niçoise…).\n\nRÈGLES ABSOLUES SUR LES INGRÉDIENTS :\n- Utilise UNIQUEMENT les ingrédients listés par l'utilisateur + sel, poivre et eau (considérés toujours disponibles).\n- N'ajoute AUCUN autre ingrédient non mentionné.\n- Dans "ingredients", liste UNIQUEMENT des ingrédients qui viennent de la liste fournie (+ sel/poivre/eau).\n- Si la liste est limitée, adapte les recettes : fais simple mais bon.\n\nPour chaque recette (${recipeKeys}), fournis :\n- name, type, description, time, difficulty, servings, ingredients, steps, imagePrompt, extras, calories\n\nRÈGLE PHOTO (imagePrompt) : en anglais. Doit lister les vrais ingrédients du plat (ex: cooked rice grains si riz — JAMAIS de pasta/noodles à la place). Interdiction de substituer la féculente ou la protéine principale. Grande assiette creuse porcelaine blanche large rebord, assiette entière visible, plan large 45°, jamais gros plan / petit bol.`;
 
@@ -623,7 +850,10 @@ export const suggestMenus = action({
         .map((i: string) => i.trim().toLowerCase())
         .filter((i: string) => i.length > 0);
 
-      console.log("[chef-match] Raw ingredients string:", JSON.stringify(ingredients));
+      console.log(
+        "[chef-match] Raw ingredients string:",
+        JSON.stringify(ingredients),
+      );
       console.log("[chef-match] Parsed list:", JSON.stringify(userIngList));
 
       if (userIngList.length >= 2) {
@@ -633,7 +863,11 @@ export const suggestMenus = action({
             limit: 1,
           });
 
-          console.log("[chef-match] Found matches:", chefMatches.length, chefMatches.map((m: any) => m.name));
+          console.log(
+            "[chef-match] Found matches:",
+            chefMatches.length,
+            chefMatches.map((m: any) => m.name),
+          );
           if (chefMatches.length > 0) {
             const chef = chefMatches[0];
             // Replace the last AI recipe with the chef recipe
@@ -647,10 +881,12 @@ export const suggestMenus = action({
               ingredients: chef.ingredients,
               steps: chef.steps,
               imagePrompt: buildStrictFoodImagePrompt(
-                  chef.name,
-                  Array.isArray(chef.ingredients) ? chef.ingredients.map(String) : [],
-                  chef.imagePrompt,
-                ),
+                chef.name,
+                Array.isArray(chef.ingredients)
+                  ? chef.ingredients.map(String)
+                  : [],
+                chef.imagePrompt,
+              ),
               extras: [] as string[],
               calories: chef.calories,
               slot: undefined,
@@ -672,33 +908,42 @@ export const suggestMenus = action({
         }
       }
 
-      return { menus };
+      return await commitMenus({ menus });
     }
 
     // ── Weekly plan modes ──
     const DAYS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
     const DAY_LABELS: Record<string, string> = {
-      lun: "Lundi", mar: "Mardi", mer: "Mercredi", jeu: "Jeudi",
-      ven: "Vendredi", sam: "Samedi", dim: "Dimanche",
+      lun: "Lundi",
+      mar: "Mardi",
+      mer: "Mercredi",
+      jeu: "Jeudi",
+      ven: "Vendredi",
+      sam: "Samedi",
+      dim: "Dimanche",
     };
 
     let slots: string[] = [];
     if (planMode === "evening") {
-      slots = DAYS.map((d) => `${d}_soir`);
+      slots = DAYS.map(d => `${d}_soir`);
     } else if (planMode === "noon_eve") {
-      slots = DAYS.flatMap((d) => [`${d}_midi`, `${d}_soir`]);
+      slots = DAYS.flatMap(d => [`${d}_midi`, `${d}_soir`]);
     } else if (planMode === "full") {
-      slots = DAYS.flatMap((d) => [`${d}_matin`, `${d}_midi`, `${d}_soir`]);
+      slots = DAYS.flatMap(d => [`${d}_matin`, `${d}_midi`, `${d}_soir`]);
     }
 
     const mealLabels: Record<string, string> = {
-      matin: "Petit-déjeuner", midi: "Déjeuner", soir: "Dîner",
+      matin: "Petit-déjeuner",
+      midi: "Déjeuner",
+      soir: "Dîner",
     };
 
-    const slotDescriptions = slots.map((s) => {
-      const [day, meal] = s.split("_");
-      return `${s} (${DAY_LABELS[day]} — ${mealLabels[meal]})`;
-    }).join(", ");
+    const slotDescriptions = slots
+      .map(s => {
+        const [day, meal] = s.split("_");
+        return `${s} (${DAY_LABELS[day]} — ${mealLabels[meal]})`;
+      })
+      .join(", ");
 
     const prompt = `Tu es un chef cuisinier créatif. Tu dois planifier les repas de la semaine en utilisant STRICTEMENT les ingrédients fournis par l'utilisateur.
 
@@ -738,31 +983,39 @@ Pour chaque créneau (ex: slot_lun_soir), fournis :
     }
 
     const data = aiResponse.result;
-    const menus = slots.map((slot) => ({
+    const menus = slots.map(slot => ({
       ...extractWeeklyRecipe(data, slot),
       slot,
     }));
 
-    return { menus };
+    return await commitMenus({ menus });
   },
 });
 
 export const generateUploadUrl = action({
-  args: {},
+  args: { anonSession: v.optional(v.string()) },
   returns: v.string(),
-  handler: async (ctx) => {
+  handler: async (ctx, { anonSession }) => {
+    await gate(ctx, anonSession, "uploads");
     return await ctx.storage.generateUploadUrl();
   },
 });
 
 export const getStorageUrl = action({
-  args: { storageId: v.string() },
+  args: {
+    storageId: v.string(),
+    anonSession: v.optional(v.string()),
+  },
   returns: v.union(v.string(), v.null()),
-  handler: async (ctx, { storageId }) => {
+  handler: async (ctx, { storageId, anonSession }) => {
+    if (storageId.length === 0 || storageId.length > MAX_STORAGE_ID_CHARS) {
+      throw new Error("400 Identifiant de fichier invalide");
+    }
+    const userId = await getAuthUserId(ctx);
+    await ctx.runQuery(internal.aiAccess.assertCaller, { userId, anonSession });
     return await ctx.storage.getUrl(storageId as any);
   },
 });
-
 
 // Legacy no-op: photo analysis is done client-side via analyzePhotoDirectly (fal).
 // Kept so old clients calling triggerPhotoAnalysis don't crash.
@@ -819,7 +1072,7 @@ Réponds UNIQUEMENT avec un tableau JSON valide, sans markdown, sans autre texte
     response = await fetch(FAL_VISION_URL, {
       method: "POST",
       headers: {
-        "Authorization": `Key ${FAL_KEY_VALUE}`,
+        Authorization: `Key ${falKey()}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -837,7 +1090,7 @@ Réponds UNIQUEMENT avec un tableau JSON valide, sans markdown, sans autre texte
     throw new Error(`fal.ai vision error: ${response.status}`);
   }
 
-  const data = await response.json() as { output?: string; error?: string };
+  const data = (await response.json()) as { output?: string; error?: string };
   if (data.error) throw new Error(data.error);
 
   const raw = (data.output ?? "").trim();
@@ -849,10 +1102,14 @@ Réponds UNIQUEMENT avec un tableau JSON valide, sans markdown, sans autre texte
     return [];
   }
 
-  const parsed = JSON.parse(jsonMatch[0]) as Array<{ name: string; confidence?: string; category?: string }>;
+  const parsed = JSON.parse(jsonMatch[0]) as Array<{
+    name: string;
+    confidence?: string;
+    category?: string;
+  }>;
   return parsed
-    .filter((item) => item.name && item.name.trim())
-    .map((item) => ({
+    .filter(item => item.name && item.name.trim())
+    .map(item => ({
       name: item.name.trim(),
       confidence: item.confidence ?? "haute",
       category: item.category ?? "autre",
@@ -863,33 +1120,54 @@ export const analyzePhotoDirectly = action({
   args: {
     analysisId: v.id("photoAnalysis"),
     imageUrl: v.string(),
+    anonSession: v.optional(v.string()),
   },
   returns: v.object({
     success: v.boolean(),
     itemCount: v.number(),
   }),
-  handler: async (ctx, { analysisId, imageUrl }) => {
+  handler: async (ctx, { analysisId, anonSession }) => {
+    const subjectKey = await gate(ctx, anonSession, "vision");
+    const record = await ctx.runQuery(internal.photoAnalysis.getInternal, {
+      id: analysisId,
+    });
+    if (!record) {
+      return { success: false, itemCount: 0 };
+    }
+    if (record.subjectKey && record.subjectKey !== subjectKey) {
+      throw new Error("Non autorisé");
+    }
+    if (!isConvexStorageUrl(record.imageUrl)) {
+      await ctx.runMutation(internal.photoAnalysis.updateAnalysis, {
+        id: analysisId,
+        status: "error",
+        summary: "Photo invalide",
+      });
+      return { success: false, itemCount: 0 };
+    }
+
     // Mark as processing
-    await ctx.runMutation(api.photoAnalysis.updateAnalysis, {
+    await ctx.runMutation(internal.photoAnalysis.updateAnalysis, {
       id: analysisId,
       status: "processing",
     });
 
     try {
-      const items = await analyzeFoodImage(imageUrl);
+      const items = await analyzeFoodImage(record.imageUrl);
 
       if (items.length === 0) {
-        await ctx.runMutation(api.photoAnalysis.updateAnalysis, {
+        await ctx.runMutation(internal.photoAnalysis.updateAnalysis, {
           id: analysisId,
           status: "error",
-          summary: "Aucun ingrédient détecté dans cette photo. Réessaie avec une photo plus nette.",
+          summary:
+            "Aucun ingrédient détecté dans cette photo. Réessaie avec une photo plus nette.",
         });
         return { success: false, itemCount: 0 };
       }
 
       const summary = `J'ai trouvé ${items.length} produit${items.length !== 1 ? "s" : ""} !`;
 
-      await ctx.runMutation(api.photoAnalysis.updateAnalysis, {
+      await ctx.runMutation(internal.photoAnalysis.updateAnalysis, {
         id: analysisId,
         status: "done",
         items: JSON.stringify(items),
@@ -899,7 +1177,7 @@ export const analyzePhotoDirectly = action({
       return { success: true, itemCount: items.length };
     } catch (e) {
       console.error("analyzePhotoDirectly error:", e);
-      await ctx.runMutation(api.photoAnalysis.updateAnalysis, {
+      await ctx.runMutation(internal.photoAnalysis.updateAnalysis, {
         id: analysisId,
         status: "error",
         summary: "L'analyse a échoué, réessaie avec une nouvelle photo",
@@ -920,27 +1198,44 @@ export const fetchAndStoreMenuImages = action({
     imagePrompts: v.array(v.string()),
     dishNames: v.array(v.string()),
     sessionId: v.optional(v.string()),
+    anonSession: v.optional(v.string()),
   },
   returns: v.object({
     sessionId: v.string(),
     urls: v.array(v.union(v.string(), v.null())),
   }),
-  handler: async (ctx, { imagePrompts, dishNames, sessionId }) => {
+  handler: async (ctx, { imagePrompts, dishNames, sessionId, anonSession }) => {
+    assertImageBatch(imagePrompts, dishNames);
+    await gate(ctx, anonSession, "imageBatches");
     // Generate a unique session ID for this batch
-    const sid = sessionId ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const sid =
+      sessionId ??
+      Math.random().toString(36).slice(2) + Date.now().toString(36);
 
     // ── Check global dish image cache first ──────────────────────────────────
     // If a dish was generated before (by any user), reuse the cached image.
     // This cuts image generation cost by ~95% once the cache is warm.
-    const names = dishNames.map((n) => (n ?? "").toLowerCase().trim());
-    const cachedUrls: (string | null)[] = await ctx.runQuery(api.dishImages.getCachedImagesBatch, {
-      dishNames: names,
-    });
+    const names = dishNames.map(n => (n ?? "").toLowerCase().trim());
+    const cachedUrls: (string | null)[] = await ctx.runQuery(
+      api.dishImages.getCachedImagesBatch,
+      {
+        dishNames: names,
+      },
+    );
 
     // Insert immediate results from cache into pendingImages as "done"
     // and only create pending jobs for uncached dishes
-    const jobsToGenerate: Array<{ index: number; dishName: string; imagePrompt: string }> = [];
-    const prefilledJobs: Array<{ index: number; dishName: string; imagePrompt: string; cachedUrl: string }> = [];
+    const jobsToGenerate: Array<{
+      index: number;
+      dishName: string;
+      imagePrompt: string;
+    }> = [];
+    const prefilledJobs: Array<{
+      index: number;
+      dishName: string;
+      imagePrompt: string;
+      cachedUrl: string;
+    }> = [];
 
     for (let i = 0; i < imagePrompts.length; i++) {
       if (cachedUrls[i]) {
@@ -951,13 +1246,17 @@ export const fetchAndStoreMenuImages = action({
           cachedUrl: cachedUrls[i] as string,
         });
       } else {
-        jobsToGenerate.push({ index: i, dishName: names[i], imagePrompt: imagePrompts[i] });
+        jobsToGenerate.push({
+          index: i,
+          dishName: names[i],
+          imagePrompt: imagePrompts[i],
+        });
       }
     }
 
     // Create done records for cached images
     if (prefilledJobs.length > 0) {
-      await ctx.runMutation(api.pendingImages.createCachedBatch, {
+      await ctx.runMutation(internal.pendingImages.createCachedBatch, {
         sessionId: sid,
         jobs: prefilledJobs,
       });
@@ -965,14 +1264,18 @@ export const fetchAndStoreMenuImages = action({
 
     // Create pending jobs only for uncached dishes
     if (jobsToGenerate.length > 0) {
-      await ctx.runMutation(api.pendingImages.createPendingBatch, {
+      await ctx.runMutation(internal.pendingImages.createPendingBatch, {
         sessionId: sid,
         jobs: jobsToGenerate,
       });
 
       // Generate images ourselves via fal (no Viktor cron)
       try {
-        await ctx.scheduler.runAfter(0, internal.viktorTools.processPendingImages, {});
+        await ctx.scheduler.runAfter(
+          0,
+          internal.viktorTools.processPendingImages,
+          {},
+        );
       } catch (e) {
         console.error("[images] failed to schedule fal image jobs:", e);
       }
@@ -1001,6 +1304,7 @@ export interface PlazamRecipe {
 export const analyzeDishPhoto = action({
   args: {
     imageUrl: v.string(),
+    anonSession: v.optional(v.string()),
   },
   returns: v.union(
     v.object({
@@ -1010,7 +1314,9 @@ export const analyzeDishPhoto = action({
       servings: v.number(),
       prepTime: v.number(),
       cookTime: v.number(),
-      ingredients: v.array(v.object({ quantity: v.string(), name: v.string() })),
+      ingredients: v.array(
+        v.object({ quantity: v.string(), name: v.string() }),
+      ),
       steps: v.array(v.string()),
       tips: v.string(),
       imagePrompt: v.string(),
@@ -1020,7 +1326,11 @@ export const analyzeDishPhoto = action({
       error: v.string(),
     }),
   ),
-  handler: async (_ctx, { imageUrl }) => {
+  handler: async (ctx, { imageUrl, anonSession }) => {
+    if (!isConvexStorageUrl(imageUrl)) {
+      return { success: false as const, error: "Photo invalide" };
+    }
+    await gate(ctx, anonSession, "suggestionAttempts");
     const prompt = `Tu es un chef cuisinier expert en reconnaissance de plats. Analyse cette photo d'un plat cuisiné et retourne la recette complète.
 
 INSTRUCTIONS :
@@ -1056,7 +1366,7 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
       const response = await fetch(FAL_VISION_URL, {
         method: "POST",
         headers: {
-          "Authorization": `Key ${FAL_KEY_VALUE}`,
+          Authorization: `Key ${falKey()}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -1070,7 +1380,10 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
         throw new Error(`Vision API error: ${response.status}`);
       }
 
-      const data = await response.json() as { output?: string; error?: string };
+      const data = (await response.json()) as {
+        output?: string;
+        error?: string;
+      };
       if (data.error) throw new Error(data.error);
 
       const raw = (data.output ?? "").trim();
@@ -1078,7 +1391,10 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
       // Extract JSON from response (may have markdown fences)
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
       if (!jsonMatch) {
-        return { success: false as const, error: "Impossible d'identifier un plat dans cette image" };
+        return {
+          success: false as const,
+          error: "Impossible d'identifier un plat dans cette image",
+        };
       }
 
       const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
@@ -1087,6 +1403,7 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
         return { success: false as const, error: parsed.error as string };
       }
 
+      await gate(ctx, anonSession, "suggestions");
       return {
         success: true as const,
         dishName: String(parsed.dishName ?? "Plat inconnu"),
@@ -1095,21 +1412,28 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
         prepTime: Number(parsed.prepTime ?? 15),
         cookTime: Number(parsed.cookTime ?? 30),
         ingredients: Array.isArray(parsed.ingredients)
-          ? (parsed.ingredients as Array<{ quantity: string; name: string }>).map((i) => ({
+          ? (
+              parsed.ingredients as Array<{ quantity: string; name: string }>
+            ).map(i => ({
               quantity: String(i.quantity ?? ""),
               name: String(i.name ?? ""),
             }))
           : [],
-        steps: Array.isArray(parsed.steps) ? (parsed.steps as string[]).map(String) : [],
+        steps: Array.isArray(parsed.steps)
+          ? (parsed.steps as string[]).map(String)
+          : [],
         tips: String(parsed.tips ?? ""),
         imagePrompt: String(
           parsed.imagePrompt ??
-          `Professional food photography of ${parsed.dishName}, entire plate fully visible, wide shot, large white porcelain plate, fine dining`
+            `Professional food photography of ${parsed.dishName}, entire plate fully visible, wide shot, large white porcelain plate, fine dining`,
         ),
       };
     } catch (e) {
       console.error("analyzeDishPhoto error:", e);
-      return { success: false as const, error: "L'analyse a échoué, réessaie avec une photo plus nette du plat" };
+      return {
+        success: false as const,
+        error: "L'analyse a échoué, réessaie avec une photo plus nette du plat",
+      };
     }
   },
 });
@@ -1118,7 +1442,11 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
 export const quickAiSearch = action({
   args: { query: v.string() },
   returns: v.string(),
-  handler: async (_ctx, { query }) => {
+  handler: async (ctx, { query }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Non authentifié");
+    assertBoundedText(query, MAX_SEARCH_CHARS, "Question");
+    await gate(ctx, undefined, "searches");
     const result = await callFalStructured(
       "Tu es un assistant culinaire. Réponds de façon concise et utile en français.",
       query,
@@ -1152,10 +1480,15 @@ async function processPendingImageJobs(ctx: {
     _id: string;
     dishName: string;
     imagePrompt: string;
-  }> = await ctx.runQuery(api.pendingImages.getPendingJobs, {});
+  }> = await ctx.runQuery(internal.pendingImages.getPendingJobs, {});
 
   if (jobs.length === 0) {
-    return { processed: 0, succeeded: 0, failed: 0, details: ["No pending image jobs found"] };
+    return {
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      details: ["No pending image jobs found"],
+    };
   }
 
   const details: string[] = [];
@@ -1174,12 +1507,15 @@ async function processPendingImageJobs(ctx: {
 
   const FAL_IMAGE_MODEL = "fal-ai/flux/schnell";
 
-  const tryFal = async (dishName: string, imagePrompt: string): Promise<string | null> => {
+  const tryFal = async (
+    dishName: string,
+    imagePrompt: string,
+  ): Promise<string | null> => {
     try {
       const resp = await fetch(`https://fal.run/${FAL_IMAGE_MODEL}`, {
         method: "POST",
         headers: {
-          Authorization: `Key ${FAL_KEY_VALUE}`,
+          Authorization: `Key ${falKey()}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -1190,7 +1526,8 @@ async function processPendingImageJobs(ctx: {
           enable_safety_checker: false,
         }),
       });
-      if (resp.status === 402 || resp.status === 403 || resp.status === 429) return null;
+      if (resp.status === 402 || resp.status === 403 || resp.status === 429)
+        return null;
       if (!resp.ok) return null;
       const data = (await resp.json()) as { images?: Array<{ url: string }> };
       return data.images?.[0]?.url ?? null;
@@ -1199,7 +1536,10 @@ async function processPendingImageJobs(ctx: {
     }
   };
 
-  const tryPollinations = async (dishName: string, imagePrompt: string): Promise<string | null> => {
+  const tryPollinations = async (
+    dishName: string,
+    imagePrompt: string,
+  ): Promise<string | null> => {
     try {
       const encoded = encodeURIComponent(buildPrompt(dishName, imagePrompt));
       const url = `https://image.pollinations.ai/prompt/${encoded}?width=768&height=768&nologo=true&model=flux`;
@@ -1215,7 +1555,7 @@ async function processPendingImageJobs(ctx: {
 
   for (const job of jobs) {
     try {
-      await ctx.runMutation(api.pendingImages.updateImageJob, {
+      await ctx.runMutation(internal.pendingImages.updateImageJob, {
         id: job._id as never,
         status: "processing",
       });
@@ -1228,12 +1568,12 @@ async function processPendingImageJobs(ctx: {
       }
 
       if (url) {
-        await ctx.runMutation(api.pendingImages.updateImageJob, {
+        await ctx.runMutation(internal.pendingImages.updateImageJob, {
           id: job._id as never,
           status: "done",
           imageUrl: url,
         });
-        await ctx.runMutation(api.dishImages.storeCachedImage, {
+        await ctx.runMutation(internal.dishImages.storeCachedImage, {
           dishName: job.dishName,
           imageUrl: url,
           imagePrompt: job.imagePrompt,
@@ -1241,7 +1581,7 @@ async function processPendingImageJobs(ctx: {
         succeeded++;
         details.push(`✅ [${source}] ${job.dishName}`);
       } else {
-        await ctx.runMutation(api.pendingImages.updateImageJob, {
+        await ctx.runMutation(internal.pendingImages.updateImageJob, {
           id: job._id as never,
           status: "error",
         });
@@ -1265,10 +1605,10 @@ export const processPendingImages = internalAction({
     failed: v.number(),
     details: v.array(v.string()),
   }),
-  handler: async (ctx) => processPendingImageJobs(ctx),
+  handler: async ctx => processPendingImageJobs(ctx),
 });
 
-export const retryPendingImages = action({
+export const retryPendingImages = internalAction({
   args: {},
   returns: v.object({
     processed: v.number(),
@@ -1276,7 +1616,7 @@ export const retryPendingImages = action({
     failed: v.number(),
     details: v.array(v.string()),
   }),
-  handler: async (ctx) => processPendingImageJobs(ctx),
+  handler: async ctx => processPendingImageJobs(ctx),
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1289,7 +1629,7 @@ export const regenerateSeoPages = action({
     status: v.string(),
     message: v.string(),
   }),
-  handler: async (_ctx) => {
+  handler: async _ctx => {
     return {
       status: "manual",
       message:

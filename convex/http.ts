@@ -1,5 +1,7 @@
 import { httpRouter } from "convex/server";
+import { openAiSession, openAiSessionOptions } from "./aiSessionHttp";
 import { auth } from "./auth";
+import { cronHeroImage, cronPublishRecipe } from "./cronHttp";
 import { stripeWebhook } from "./stripe";
 
 const http = httpRouter();
@@ -9,6 +11,30 @@ http.route({
   path: "/stripe/webhook",
   method: "POST",
   handler: stripeWebhook,
+});
+
+http.route({
+  path: "/ai/session",
+  method: "POST",
+  handler: openAiSession,
+});
+
+http.route({
+  path: "/ai/session",
+  method: "OPTIONS",
+  handler: openAiSessionOptions,
+});
+
+http.route({
+  path: "/cron/hero-image",
+  method: "POST",
+  handler: cronHeroImage,
+});
+
+http.route({
+  path: "/cron/publish-recipe",
+  method: "POST",
+  handler: cronPublishRecipe,
 });
 
 export default http;

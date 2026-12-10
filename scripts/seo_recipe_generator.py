@@ -26,7 +26,11 @@ sys.path.insert(0, "/work")
 from sdk.tools.utils_tools import ai_structured_output
 
 CONVEX_URL = "https://tame-cardinal-281.convex.cloud"
-FAL_KEY = "17bcb4c4-5cb9-4d73-9388-fca3d3df4d8d:48c41bc54ce90d8b27a3dcad90d5e5d8"
+def fal_key() -> str:
+    key = os.environ.get("FAL_KEY", "").strip()
+    if not key:
+        raise RuntimeError("FAL_KEY manquant : définis la variable d'environnement FAL_KEY.")
+    return key
 
 # ─── High-traffic recipe targets ────────────────────────────────────────────
 
@@ -138,7 +142,7 @@ async def generate_image(prompt: str) -> str | None:
             resp = await client.post(
                 "https://fal.run/fal-ai/flux/schnell",
                 headers={
-                    "Authorization": f"Key {FAL_KEY}",
+                    "Authorization": f"Key {fal_key()}",
                     "Content-Type": "application/json",
                 },
                 json={
@@ -164,27 +168,30 @@ async def generate_image(prompt: str) -> str | None:
 
 
 def publish_recipe(recipe: dict) -> dict:
-    """Publish a recipe to Convex production via REST API."""
+    """Publish a recipe through the secret-gated Convex HTTP route."""
+    secret = os.environ.get("CRON_SECRET", "").strip()
+    if not secret:
+        raise RuntimeError("CRON_SECRET manquant")
+    site = os.environ.get("CONVEX_SITE_URL", "").strip() or CONVEX_URL.replace(".convex.cloud", ".convex.site")
     payload = json.dumps({
-        "path": "publicRecipes:publish",
-        "args": {
-            "name": recipe["name"],
-            "description": recipe["description"],
-            "cookingTime": recipe["cookingTime"],
-            "difficulty": recipe["difficulty"],
-            "servings": str(recipe.get("servings", "4")),
-            "ingredients": recipe["ingredients"],
-            "steps": recipe["steps"],
-            "imageUrl": recipe.get("imageUrl") or None,
-            "recipeType": recipe.get("recipeType", "classique"),
-        },
-        "format": "json"
+        "name": recipe["name"],
+        "description": recipe["description"],
+        "cookingTime": recipe["cookingTime"],
+        "difficulty": recipe["difficulty"],
+        "servings": str(recipe.get("servings", "4")),
+        "ingredients": recipe["ingredients"],
+        "steps": recipe["steps"],
+        "imageUrl": recipe.get("imageUrl") or None,
+        "recipeType": recipe.get("recipeType", "classique"),
     }).encode()
 
     req = urllib.request.Request(
-        f"{CONVEX_URL}/api/mutation",
+        f"{site.rstrip('/')}/cron/publish-recipe",
         data=payload,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {secret}",
+        },
     )
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read())

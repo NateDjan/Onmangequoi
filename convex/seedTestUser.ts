@@ -3,11 +3,7 @@ import { v } from "convex/values";
 import { Scrypt } from "lucia";
 import { internalAction } from "./_generated/server";
 
-const TEST_USER = {
-  email: "agent-edeb3086@test.local",
-  password: "ppzsLu0g0wnhubs-D783pnS8Z1piZBwm",
-  name: "Test Agent",
-} as const;
+declare const process: { env: Record<string, string | undefined> };
 
 export const seedTestUser = internalAction({
   args: {},
@@ -16,10 +12,17 @@ export const seedTestUser = internalAction({
     message: v.string(),
   }),
   handler: async ctx => {
+    const email = process.env.TEST_USER_EMAIL ?? "agent-edeb3086@test.local";
+    const password = process.env.TEST_USER_PASSWORD;
+    const name = process.env.TEST_USER_NAME ?? "Test Agent";
+    if (!password) {
+      return { success: false, message: "TEST_USER_PASSWORD manquant" };
+    }
+
     try {
       await retrieveAccount(ctx, {
         provider: "test",
-        account: { id: TEST_USER.email },
+        account: { id: email },
       });
       return { success: true, message: "Test user already exists" };
     } catch {
@@ -27,16 +30,16 @@ export const seedTestUser = internalAction({
     }
 
     try {
-      const hashedPassword = await new Scrypt().hash(TEST_USER.password);
+      const hashedPassword = await new Scrypt().hash(password);
       await createAccount(ctx, {
         provider: "test",
         account: {
-          id: TEST_USER.email,
+          id: email,
           secret: hashedPassword,
         },
         profile: {
-          email: TEST_USER.email,
-          name: TEST_USER.name,
+          email,
+          name,
           emailVerificationTime: Date.now(),
         },
         shouldLinkViaEmail: false,

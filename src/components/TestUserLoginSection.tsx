@@ -5,9 +5,9 @@ import { Button } from "./ui/button";
 import { Separator } from "./ui/separator";
 
 const TEST_USER = {
-  email: "agent-edeb3086@test.local",
-  password: "ppzsLu0g0wnhubs-D783pnS8Z1piZBwm",
-  name: "Test Agent",
+  email: import.meta.env.VITE_TEST_USER_EMAIL ?? "",
+  password: import.meta.env.VITE_TEST_USER_PASSWORD ?? "",
+  name: import.meta.env.VITE_TEST_USER_NAME ?? "Test Agent",
 } as const;
 
 export function TestUserLoginSection() {
@@ -17,7 +17,7 @@ export function TestUserLoginSection() {
 
   const isPreview = import.meta.env.VITE_IS_PREVIEW === "true";
 
-  if (!isPreview) {
+  if (!isPreview || !TEST_USER.email || !TEST_USER.password) {
     return null;
   }
 

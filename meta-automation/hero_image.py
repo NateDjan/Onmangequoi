@@ -10,6 +10,7 @@ Schedule: 06:30 UTC (before the morning post at 08:00)
 
 import asyncio
 import json
+import os
 import sys
 import urllib.request
 from datetime import datetime, timezone, timedelta
@@ -19,7 +20,11 @@ sys.path.insert(0, "/work")
 
 # ── Config ────────────────────────────────────────────
 CONVEX_URL = "https://tame-cardinal-281.convex.cloud"
-FAL_KEY = "17bcb4c4-5cb9-4d73-9388-fca3d3df4d8d:48c41bc54ce90d8b27a3dcad90d5e5d8"
+def fal_key() -> str:
+    key = os.environ.get("FAL_KEY", "").strip()
+    if not key:
+        raise RuntimeError("FAL_KEY manquant : définis la variable d'environnement FAL_KEY.")
+    return key
 PARIS_TZ = timezone(timedelta(hours=2))  # CEST; +1 in winter — close enough for date
 
 # ── Pillar rotation (day-of-week based) ───────────────
@@ -157,7 +162,7 @@ async def generate_hero_image(dish_name: str, pillar: str) -> str | None:
             resp = await client.post(
                 "https://fal.run/fal-ai/flux/schnell",
                 headers={
-                    "Authorization": f"Key {FAL_KEY}",
+                    "Authorization": f"Key {fal_key()}",
                     "Content-Type": "application/json",
                 },
                 json={
@@ -188,24 +193,28 @@ async def generate_hero_image(dish_name: str, pillar: str) -> str | None:
 
 
 def push_to_convex(image_url: str, image_prompt: str, pillar: str, dish_name: str, date_str: str) -> bool:
-    """Push the hero image to Convex via HTTP mutation."""
+    """Push the hero image through the secret-gated Convex HTTP route."""
+    secret = os.environ.get("CRON_SECRET", "").strip()
+    if not secret:
+        print("  ❌ CRON_SECRET manquant")
+        return False
+    site = os.environ.get("CONVEX_SITE_URL", "").strip() or CONVEX_URL.replace(".convex.cloud", ".convex.site")
     payload = json.dumps({
-        "path": "heroImage:upsert",
-        "args": {
-            "imageUrl": image_url,
-            "imagePrompt": image_prompt,
-            "pillar": pillar,
-            "dishName": dish_name,
-            "date": date_str,
-        },
-        "format": "json",
+        "imageUrl": image_url,
+        "imagePrompt": image_prompt,
+        "pillar": pillar,
+        "dishName": dish_name,
+        "date": date_str,
     }).encode()
 
     try:
         req = urllib.request.Request(
-            f"{CONVEX_URL}/api/mutation",
+            f"{site.rstrip('/')}/cron/hero-image",
             data=payload,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {secret}",
+            },
         )
         with urllib.request.urlopen(req, timeout=15) as r:
             result = json.loads(r.read())

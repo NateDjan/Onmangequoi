@@ -3,17 +3,19 @@
  * The Viktor image-generation cron processes these and stores imageUrl when done.
  */
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, query } from "./_generated/server";
 
 // Create pending image generation jobs for a session (called by fetchAndStoreMenuImages)
-export const createPendingBatch = mutation({
+export const createPendingBatch = internalMutation({
   args: {
     sessionId: v.string(),
-    jobs: v.array(v.object({
-      index: v.number(),
-      dishName: v.string(),
-      imagePrompt: v.string(),
-    })),
+    jobs: v.array(
+      v.object({
+        index: v.number(),
+        dishName: v.string(),
+        imagePrompt: v.string(),
+      }),
+    ),
   },
   handler: async (ctx, { sessionId, jobs }) => {
     const now = Date.now();
@@ -33,28 +35,35 @@ export const createPendingBatch = mutation({
 // Get all images for a session (for frontend subscription)
 export const getSessionImages = query({
   args: { sessionId: v.string() },
-  returns: v.array(v.object({
-    _id: v.id("pendingImages"),
-    index: v.number(),
-    status: v.string(),
-    imageUrl: v.optional(v.string()),
-  })),
+  returns: v.array(
+    v.object({
+      _id: v.id("pendingImages"),
+      index: v.number(),
+      status: v.string(),
+      imageUrl: v.optional(v.string()),
+    }),
+  ),
   handler: async (ctx, { sessionId }) => {
     const records = await ctx.db
       .query("pendingImages")
-      .withIndex("by_session", (q) => q.eq("sessionId", sessionId))
+      .withIndex("by_session", q => q.eq("sessionId", sessionId))
       .collect();
-    return records.map(r => ({ _id: r._id, index: r.index, status: r.status, imageUrl: r.imageUrl }));
+    return records.map(r => ({
+      _id: r._id,
+      index: r.index,
+      status: r.status,
+      imageUrl: r.imageUrl,
+    }));
   },
 });
 
 // Get pending jobs (for cron) — no returns validator to avoid _creationTime mismatch
-export const getPendingJobs = query({
+export const getPendingJobs = internalQuery({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     const records = await ctx.db
       .query("pendingImages")
-      .withIndex("by_status", (q) => q.eq("status", "pending"))
+      .withIndex("by_status", q => q.eq("status", "pending"))
       .order("asc")
       .take(10);
     // Map to plain objects for the cron script
@@ -71,7 +80,7 @@ export const getPendingJobs = query({
 });
 
 // Update image job result (called by cron after generation)
-export const updateImageJob = mutation({
+export const updateImageJob = internalMutation({
   args: {
     id: v.id("pendingImages"),
     status: v.string(),
@@ -85,13 +94,13 @@ export const updateImageJob = mutation({
 });
 
 // Clean up old completed/errored jobs (older than 1 hour)
-export const cleanupOldJobs = mutation({
+export const cleanupOldJobs = internalMutation({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     const oneHourAgo = Date.now() - 60 * 60 * 1000;
     const old = await ctx.db
       .query("pendingImages")
-      .withIndex("by_status", (q) => q.eq("status", "done"))
+      .withIndex("by_status", q => q.eq("status", "done"))
       .collect();
     for (const job of old) {
       if (job.createdAt < oneHourAgo) {
@@ -102,15 +111,17 @@ export const cleanupOldJobs = mutation({
 });
 
 // Create "done" records for dishes served from the global cache
-export const createCachedBatch = mutation({
+export const createCachedBatch = internalMutation({
   args: {
     sessionId: v.string(),
-    jobs: v.array(v.object({
-      index: v.number(),
-      dishName: v.string(),
-      imagePrompt: v.string(),
-      cachedUrl: v.string(),
-    })),
+    jobs: v.array(
+      v.object({
+        index: v.number(),
+        dishName: v.string(),
+        imagePrompt: v.string(),
+        cachedUrl: v.string(),
+      }),
+    ),
   },
   handler: async (ctx, { sessionId, jobs }) => {
     const now = Date.now();

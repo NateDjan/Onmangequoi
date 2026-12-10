@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One-shot script: post the Plazam launch post to Instagram + Facebook."""
-import asyncio, json, requests, sys, time
+import asyncio, json, os, requests, sys, time
 from pathlib import Path
 
 sys.path.insert(0, '/work')
@@ -9,7 +9,9 @@ sys.path.insert(0, '/work/viktor-spaces/on-mange-quoi/meta-automation')
 CONFIG_PATH = Path("/work/viktor-spaces/on-mange-quoi/meta-automation/config.json")
 config      = json.loads(CONFIG_PATH.read_text())
 PAGE_ID     = config["page_id"]
-PAGE_TOKEN  = config["page_token"]
+PAGE_TOKEN  = os.environ.get("META_PAGE_TOKEN", "").strip() or config.get("page_token", "")
+if not PAGE_TOKEN:
+    raise SystemExit("META_PAGE_TOKEN manquant")
 IG_USER_ID  = config["instagram_user_id"]
 
 CAPTION_PATH = Path("/work/viktor-spaces/on-mange-quoi/meta-automation/plazam_post_caption.txt")

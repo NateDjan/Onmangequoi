@@ -1,10 +1,10 @@
-import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { internalMutation, query } from "./_generated/server";
 
 // Get the most recent hero image (for the homepage)
 export const getCurrent = query({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     const rows = await ctx.db
       .query("heroImage")
       .withIndex("by_date")
@@ -15,7 +15,7 @@ export const getCurrent = query({
 });
 
 // Upsert the hero image for a given date (idempotent — cron safe)
-export const upsert = mutation({
+export const upsert = internalMutation({
   args: {
     imageUrl: v.string(),
     imagePrompt: v.string(),
@@ -27,7 +27,7 @@ export const upsert = mutation({
     // Check if we already have one for today
     const existing = await ctx.db
       .query("heroImage")
-      .withIndex("by_date", (q) => q.eq("date", args.date))
+      .withIndex("by_date", q => q.eq("date", args.date))
       .first();
 
     if (existing) {

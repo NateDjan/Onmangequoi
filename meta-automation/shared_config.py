@@ -23,7 +23,11 @@ def get_page_id() -> str:
     return load_config()["page_id"]
 
 def get_page_token() -> str:
-    return load_config()["page_token"]
+    import os
+    token = os.environ.get("META_PAGE_TOKEN", "").strip() or str(load_config().get("page_token") or "").strip()
+    if not token:
+        raise RuntimeError("META_PAGE_TOKEN manquant")
+    return token
 
 def get_ig_user_id() -> str:
     return load_config()["instagram_user_id"]

@@ -5,7 +5,7 @@ Same fridge ingredients → 3 dishes: 🥗 DIET · 💪 SPORTIF · 🍕 GOURMAND
 Uses Hermes bridge + fal.ai for images. Posts to FB + IG.
 Schedule: Sunday at 10h UTC (12h Brussels)
 """
-import asyncio, json, random, requests, time
+import asyncio, json, os, random, requests, time
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -79,11 +79,13 @@ All 3 from same top-down angle, consistent natural daylight. Real kitchen backgr
 
     # Use fal.ai directly for triptych (needs good quality)
     import httpx
-    FAL_KEY = "17bcb4c4-5cb9-4d73-9388-fca3d3df4d8d:48c41bc54ce90d8b27a3dcad90d5e5d8"
+    fal_key = os.environ.get("FAL_KEY", "").strip()
+    if not fal_key:
+        raise RuntimeError("FAL_KEY manquant : définis la variable d'environnement FAL_KEY.")
     async with httpx.AsyncClient(timeout=120) as client:
         resp = await client.post(
             "https://fal.run/fal-ai/flux/schnell",
-            headers={"Authorization": f"Key {FAL_KEY}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Key {fal_key}", "Content-Type": "application/json"},
             json={"prompt": prompt, "image_size": "square_hd", "num_images": 1, "num_inference_steps": 4},
         )
         data = resp.json()

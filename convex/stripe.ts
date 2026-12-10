@@ -5,10 +5,12 @@
  *   Monthly: price_1ThFddRuslcT7mGZNipa1RGf  (3.99€/month)
  *   Yearly:  price_1ThFddRuslcT7mGZoVxr6uDA  (29.99€/year)
  */
-import { action, httpAction } from "./_generated/server";
-import { v } from "convex/values";
+
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { api } from "./_generated/api";
+import { v } from "convex/values";
+import { api, internal } from "./_generated/api";
+import { action, httpAction } from "./_generated/server";
+import { verifyStripeSignature } from "./stripeSignature";
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -26,7 +28,10 @@ const CANCEL_URL = "https://onmangequoi.net/pricing?cancelled=1";
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper: raw Stripe API call
 // ─────────────────────────────────────────────────────────────────────────────
-async function stripePost(path: string, params: Record<string, string>): Promise<Record<string, unknown>> {
+async function stripePost(
+  path: string,
+  params: Record<string, string>,
+): Promise<Record<string, unknown>> {
   const body = new URLSearchParams(params).toString();
   const res = await fetch(`https://api.stripe.com/v1/${path}`, {
     method: "POST",
@@ -36,10 +41,12 @@ async function stripePost(path: string, params: Record<string, string>): Promise
     },
     body,
   });
-  const json = await res.json() as Record<string, unknown>;
+  const json = (await res.json()) as Record<string, unknown>;
   if (!res.ok) {
     const err = json.error as { message?: string } | undefined;
-    throw new Error(`Stripe ${path} failed: ${err?.message ?? JSON.stringify(json)}`);
+    throw new Error(
+      `Stripe ${path} failed: ${err?.message ?? JSON.stringify(json)}`,
+    );
   }
   return json;
 }
@@ -48,10 +55,12 @@ async function stripeGet(path: string): Promise<Record<string, unknown>> {
   const res = await fetch(`https://api.stripe.com/v1/${path}`, {
     headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}` },
   });
-  const json = await res.json() as Record<string, unknown>;
+  const json = (await res.json()) as Record<string, unknown>;
   if (!res.ok) {
     const err = json.error as { message?: string } | undefined;
-    throw new Error(`Stripe GET ${path} failed: ${err?.message ?? JSON.stringify(json)}`);
+    throw new Error(
+      `Stripe GET ${path} failed: ${err?.message ?? JSON.stringify(json)}`,
+    );
   }
   return json;
 }
@@ -99,7 +108,7 @@ export const createCheckoutSession = action({
 // ─────────────────────────────────────────────────────────────────────────────
 export const createPortalSession = action({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Not authenticated");
 
@@ -119,20 +128,22 @@ export const createPortalSession = action({
 // HTTP action: Stripe webhook
 // ─────────────────────────────────────────────────────────────────────────────
 export const stripeWebhook = httpAction(async (ctx, req) => {
-  const body = await req.text();
-  const sig = req.headers.get("stripe-signature") ?? "";
-
-  // Verify signature if webhook secret is set
-  let event: Record<string, unknown>;
-  if (STRIPE_WEBHOOK_SECRET) {
-    // Manual HMAC-SHA256 verification (no external library)
-    const verified = await verifyStripeSignature(body, sig, STRIPE_WEBHOOK_SECRET);
-    if (!verified) {
-      return new Response("Invalid signature", { status: 400 });
-    }
+  if (!STRIPE_WEBHOOK_SECRET) {
+    return new Response("Webhook secret not configured", { status: 500 });
   }
 
-  event = JSON.parse(body) as Record<string, unknown>;
+  const body = await req.text();
+  const sig = req.headers.get("stripe-signature") ?? "";
+  const verified = await verifyStripeSignature(
+    body,
+    sig,
+    STRIPE_WEBHOOK_SECRET,
+  );
+  if (!verified) {
+    return new Response("Invalid signature", { status: 400 });
+  }
+
+  const event = JSON.parse(body) as Record<string, unknown>;
   const eventType = event.type as string;
 
   if (eventType === "checkout.session.completed") {
@@ -149,9 +160,10 @@ export const stripeWebhook = httpAction(async (ctx, req) => {
 
       if (userId) {
         const customer = obj.customer as string | undefined;
-        const currentPeriodEnd = (stripeSub.current_period_end as number) * 1000;
+        const currentPeriodEnd =
+          (stripeSub.current_period_end as number) * 1000;
 
-        await ctx.runMutation(api.subscriptions.upsertSubscription, {
+        await ctx.runMutation(internal.subscriptions.upsertSubscription, {
           userId: userId as never,
           plan: "pro",
           status: "active",
@@ -164,11 +176,17 @@ export const stripeWebhook = httpAction(async (ctx, req) => {
     }
   }
 
-  if (eventType === "customer.subscription.updated" || eventType === "customer.subscription.deleted") {
-    const subscription = (event.data as { object: Record<string, unknown> }).object;
+  if (
+    eventType === "customer.subscription.updated" ||
+    eventType === "customer.subscription.deleted"
+  ) {
+    const subscription = (event.data as { object: Record<string, unknown> })
+      .object;
     const subscriptionId = subscription.id as string;
     const status = subscription.status as string; // "active" | "canceled" | "past_due" etc.
-    const metadata = subscription.metadata as Record<string, string> | undefined;
+    const metadata = subscription.metadata as
+      | Record<string, string>
+      | undefined;
     const userId = metadata?.userId;
     const billingPeriod = metadata?.billingPeriod ?? "monthly";
     const customer = subscription.customer as string | undefined;
@@ -176,9 +194,14 @@ export const stripeWebhook = httpAction(async (ctx, req) => {
 
     if (userId) {
       const plan = status === "active" ? "pro" : "free";
-      const normalizedStatus = status === "active" ? "active" : status === "past_due" ? "past_due" : "cancelled";
+      const normalizedStatus =
+        status === "active"
+          ? "active"
+          : status === "past_due"
+            ? "past_due"
+            : "cancelled";
 
-      await ctx.runMutation(api.subscriptions.upsertSubscription, {
+      await ctx.runMutation(internal.subscriptions.upsertSubscription, {
         userId: userId as never,
         plan,
         status: normalizedStatus,
@@ -192,42 +215,3 @@ export const stripeWebhook = httpAction(async (ctx, req) => {
 
   return new Response("ok", { status: 200 });
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Stripe signature verification (HMAC-SHA256, no external lib)
-// ─────────────────────────────────────────────────────────────────────────────
-async function verifyStripeSignature(
-  payload: string,
-  sigHeader: string,
-  secret: string
-): Promise<boolean> {
-  try {
-    const parts = sigHeader.split(",").reduce<Record<string, string>>((acc, part) => {
-      const [k, v] = part.split("=");
-      acc[k] = v;
-      return acc;
-    }, {});
-
-    const timestamp = parts.t;
-    const signature = parts.v1;
-    if (!timestamp || !signature) return false;
-
-    const signedPayload = `${timestamp}.${payload}`;
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey(
-      "raw",
-      enc.encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"]
-    );
-    const computed = await crypto.subtle.sign("HMAC", key, enc.encode(signedPayload));
-    const computedHex = Array.from(new Uint8Array(computed))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-
-    return computedHex === signature;
-  } catch {
-    return false;
-  }
-}

@@ -8,7 +8,9 @@ sys.path.insert(0, '/work/viktor-spaces/on-mange-quoi/meta-automation')
 CONFIG_PATH = Path("/work/viktor-spaces/on-mange-quoi/meta-automation/config.json")
 QUEUE_PATH  = Path("/work/viktor-spaces/on-mange-quoi/meta-automation/reels_queue.json")
 config      = json.loads(CONFIG_PATH.read_text())
-PAGE_TOKEN  = config["page_token"]
+PAGE_TOKEN  = os.environ.get("META_PAGE_TOKEN", "").strip() or config.get("page_token", "")
+if not PAGE_TOKEN:
+    raise SystemExit("META_PAGE_TOKEN manquant")
 IG_USER_ID  = config["instagram_user_id"]
 
 
