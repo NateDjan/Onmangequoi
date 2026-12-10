@@ -53,8 +53,9 @@ const schema = defineSchema({
   // Global dish image cache — shared across ALL users
   // Once a dish image is generated, it's reused forever → near-zero cost at scale
   dishImages: defineTable({
-    dishName: v.string(), // Normalized lowercase dish name (cache key)
-    imageUrl: v.string(), // Permanent fal.ai URL
+    dishName: v.string(), // Normalized cache key (see dishCacheKey.ts)
+    imageUrl: v.string(), // Stable app URL, or a legacy third-party URL
+    storageId: v.optional(v.string()), // Convex storage id when we generated the file
     imagePrompt: v.string(), // Prompt used to generate
     createdAt: v.number(),
   }).index("by_dish_name", ["dishName"]),

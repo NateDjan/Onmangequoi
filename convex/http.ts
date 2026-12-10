@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { openAiSession, openAiSessionOptions } from "./aiSessionHttp";
 import { auth } from "./auth";
 import { cronHeroImage, cronPublishRecipe } from "./cronHttp";
+import { dishImage } from "./dishImageHttp";
 import { stripeWebhook } from "./stripe";
 
 const http = httpRouter();
@@ -35,6 +36,12 @@ http.route({
   path: "/cron/publish-recipe",
   method: "POST",
   handler: cronPublishRecipe,
+});
+
+http.route({
+  path: "/dish-image",
+  method: "GET",
+  handler: dishImage,
 });
 
 export default http;
