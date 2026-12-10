@@ -7,6 +7,8 @@ import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
 import { action, internalAction } from "./_generated/server";
+import { DISH_IMAGE_PLACEHOLDER, generateGeminiImage } from "./geminiImage";
+import { QUOTA_ERROR } from "./quotaPolicy";
 import type { UsageKind } from "./quotaPolicy";
 import {
   assertBoundedText,
@@ -1187,11 +1189,27 @@ export const analyzePhotoDirectly = action({
   },
 });
 
-// Fetch a Pollinations image and store it permanently in Convex Storage
-// Returns a permanent storage URL, or null on failure
-// ─── Food photo via Pollinations.ai (AI-generated, fast, direct URL) ─────────
-// Key insight: return the URL immediately — the browser fetches the image itself.
-// No server-side download = instant response, ~1–5s image load in browser.
+function isQuotaFailure(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return message.includes(QUOTA_ERROR) || /quota/i.test(message);
+}
+
+async function storeDishImage(
+  ctx: ActionCtx,
+  bytes: Uint8Array,
+  mimeType: string,
+): Promise<{ storageId: string; imageUrl: string } | null> {
+  const site = process.env.CONVEX_SITE_URL?.replace(/\/$/, "");
+  if (!site) return null;
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const blob = new Blob([buffer], { type: mimeType });
+  const storageId = await ctx.storage.store(blob);
+  return {
+    storageId,
+    imageUrl: `${site}/dish-image?id=${encodeURIComponent(storageId)}`,
+  };
+}
 
 export const fetchAndStoreMenuImages = action({
   args: {
@@ -1206,16 +1224,15 @@ export const fetchAndStoreMenuImages = action({
   }),
   handler: async (ctx, { imagePrompts, dishNames, sessionId, anonSession }) => {
     assertImageBatch(imagePrompts, dishNames);
-    await gate(ctx, anonSession, "imageBatches");
+    const userId = await getAuthUserId(ctx);
+    await ctx.runQuery(internal.aiAccess.assertCaller, { userId, anonSession });
     // Generate a unique session ID for this batch
     const sid =
       sessionId ??
       Math.random().toString(36).slice(2) + Date.now().toString(36);
 
-    // ── Check global dish image cache first ──────────────────────────────────
-    // If a dish was generated before (by any user), reuse the cached image.
-    // This cuts image generation cost by ~95% once the cache is warm.
-    const names = dishNames.map(n => (n ?? "").toLowerCase().trim());
+    // Cache lookup uses the normalized dish name (accents, stopwords, word order).
+    const names = dishNames.map(name => name ?? "");
     const cachedUrls: (string | null)[] = await ctx.runQuery(
       api.dishImages.getCachedImagesBatch,
       {
@@ -1262,22 +1279,39 @@ export const fetchAndStoreMenuImages = action({
       });
     }
 
-    // Create pending jobs only for uncached dishes
+    // Create pending jobs only for uncached dishes. Quota applies to generation,
+    // not to a full cache hit.
     if (jobsToGenerate.length > 0) {
-      await ctx.runMutation(internal.pendingImages.createPendingBatch, {
-        sessionId: sid,
-        jobs: jobsToGenerate,
-      });
-
-      // Generate images ourselves via fal (no Viktor cron)
+      let quotaBlocked = false;
       try {
-        await ctx.scheduler.runAfter(
-          0,
-          internal.viktorTools.processPendingImages,
-          {},
-        );
-      } catch (e) {
-        console.error("[images] failed to schedule fal image jobs:", e);
+        await gate(ctx, anonSession, "imageBatches");
+      } catch (error) {
+        if (!isQuotaFailure(error)) throw error;
+        quotaBlocked = true;
+      }
+
+      if (quotaBlocked) {
+        await ctx.runMutation(internal.pendingImages.createCachedBatch, {
+          sessionId: sid,
+          jobs: jobsToGenerate.map(job => ({
+            index: job.index,
+            dishName: job.dishName,
+            imagePrompt: job.imagePrompt,
+            cachedUrl: DISH_IMAGE_PLACEHOLDER,
+          })),
+        });
+        for (const job of jobsToGenerate) cachedUrls[job.index] = DISH_IMAGE_PLACEHOLDER;
+      } else {
+        await ctx.runMutation(internal.pendingImages.createPendingBatch, {
+          sessionId: sid,
+          jobs: jobsToGenerate,
+        });
+
+        try {
+          await ctx.scheduler.runAfter(0, internal.viktorTools.processPendingImages, {});
+        } catch (error) {
+          console.error("[images] failed to schedule image jobs:", error);
+        }
       }
     }
 
@@ -1467,10 +1501,7 @@ export const quickAiSearch = action({
 // processPendingImages  — internalAction, scheduled after fetchAndStoreMenuImages
 // retryPendingImages    — public action (manual unblock / curl)
 // ──────────────────────────────────────────────────────────────────────────────
-async function processPendingImageJobs(ctx: {
-  runQuery: Function;
-  runMutation: Function;
-}): Promise<{
+async function processPendingImageJobs(ctx: ActionCtx): Promise<{
   processed: number;
   succeeded: number;
   failed: number;
@@ -1505,54 +1536,6 @@ async function processPendingImageJobs(ctx: {
     return buildStrictFoodImagePrompt(dishName || "plated meal", [], base);
   };
 
-  const FAL_IMAGE_MODEL = "fal-ai/flux/schnell";
-
-  const tryFal = async (
-    dishName: string,
-    imagePrompt: string,
-  ): Promise<string | null> => {
-    try {
-      const resp = await fetch(`https://fal.run/${FAL_IMAGE_MODEL}`, {
-        method: "POST",
-        headers: {
-          Authorization: `Key ${falKey()}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          prompt: buildPrompt(dishName, imagePrompt),
-          image_size: { width: 768, height: 768 },
-          num_inference_steps: 4,
-          num_images: 1,
-          enable_safety_checker: false,
-        }),
-      });
-      if (resp.status === 402 || resp.status === 403 || resp.status === 429)
-        return null;
-      if (!resp.ok) return null;
-      const data = (await resp.json()) as { images?: Array<{ url: string }> };
-      return data.images?.[0]?.url ?? null;
-    } catch {
-      return null;
-    }
-  };
-
-  const tryPollinations = async (
-    dishName: string,
-    imagePrompt: string,
-  ): Promise<string | null> => {
-    try {
-      const encoded = encodeURIComponent(buildPrompt(dishName, imagePrompt));
-      const url = `https://image.pollinations.ai/prompt/${encoded}?width=768&height=768&nologo=true&model=flux`;
-      const resp = await fetch(url);
-      if (resp.ok && resp.headers.get("content-type")?.startsWith("image/")) {
-        return resp.url;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  };
-
   for (const job of jobs) {
     try {
       await ctx.runMutation(internal.pendingImages.updateImageJob, {
@@ -1560,37 +1543,45 @@ async function processPendingImageJobs(ctx: {
         status: "processing",
       });
 
-      let url = await tryFal(job.dishName, job.imagePrompt);
-      let source = "fal";
-      if (!url) {
-        url = await tryPollinations(job.dishName, job.imagePrompt);
-        source = "pollinations";
-      }
+      const generated = await generateGeminiImage(
+        buildPrompt(job.dishName, job.imagePrompt),
+        process.env,
+      );
+      const stored = generated
+        ? await storeDishImage(ctx, generated.bytes, generated.mimeType)
+        : null;
 
-      if (url) {
+      if (stored) {
         await ctx.runMutation(internal.pendingImages.updateImageJob, {
           id: job._id as never,
           status: "done",
-          imageUrl: url,
+          imageUrl: stored.imageUrl,
         });
         await ctx.runMutation(internal.dishImages.storeCachedImage, {
           dishName: job.dishName,
-          imageUrl: url,
+          imageUrl: stored.imageUrl,
           imagePrompt: job.imagePrompt,
+          storageId: stored.storageId,
         });
         succeeded++;
-        details.push(`✅ [${source}] ${job.dishName}`);
+        details.push(`gemini ${job.dishName}`);
       } else {
         await ctx.runMutation(internal.pendingImages.updateImageJob, {
           id: job._id as never,
-          status: "error",
+          status: "done",
+          imageUrl: DISH_IMAGE_PLACEHOLDER,
         });
         failed++;
-        details.push(`❌ ${job.dishName}: no URL from fal or pollinations`);
+        details.push(`placeholder ${job.dishName}`);
       }
     } catch (e) {
       failed++;
-      details.push(`❌ ${job.dishName}: ${e}`);
+      details.push(`placeholder ${job.dishName}: ${e}`);
+      await ctx.runMutation(internal.pendingImages.updateImageJob, {
+        id: job._id as never,
+        status: "done",
+        imageUrl: DISH_IMAGE_PLACEHOLDER,
+      }).catch(() => {});
     }
   }
 
