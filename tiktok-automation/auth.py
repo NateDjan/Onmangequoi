@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """TikTok OAuth2 token exchange and refresh."""
-import requests, json, sys, time
+import os, requests, json, sys, time
 from config import load_config, load_tokens, save_tokens
 
 API_BASE = "https://open.tiktokapis.com/v2"
+
+
+def _client_secret(cfg: dict) -> str:
+    secret = os.environ.get("TIKTOK_CLIENT_SECRET", "").strip() or str(cfg.get("tiktok_client_secret") or "").strip()
+    if not secret:
+        raise RuntimeError("TIKTOK_CLIENT_SECRET manquant")
+    return secret
 
 
 def exchange_code(code: str) -> dict:
@@ -14,7 +21,7 @@ def exchange_code(code: str) -> dict:
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         data={
             "client_key": cfg["tiktok_client_key"],
-            "client_secret": cfg["tiktok_client_secret"],
+            "client_secret": _client_secret(cfg),
             "code": code,
             "grant_type": "authorization_code",
             "redirect_uri": cfg["tiktok_redirect_uri"],
@@ -54,7 +61,7 @@ def refresh_access_token() -> dict | None:
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         data={
             "client_key": cfg["tiktok_client_key"],
-            "client_secret": cfg["tiktok_client_secret"],
+            "client_secret": _client_secret(cfg),
             "grant_type": "refresh_token",
             "refresh_token": tokens["refresh_token"],
         },

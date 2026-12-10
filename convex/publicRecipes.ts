@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { query, mutation } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 
 /**
  * Public recipes — SEO-indexed pages for organic Google traffic.
@@ -12,7 +12,7 @@ export const getBySlug = query({
   handler: async (ctx, { slug }) => {
     return await ctx.db
       .query("publicRecipes")
-      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .withIndex("by_slug", q => q.eq("slug", slug))
       .first();
   },
 });
@@ -31,7 +31,7 @@ export const listRecent = query({
 });
 
 // Publish a recipe (called by Viktor automation or from the app)
-export const publish = mutation({
+export const publish = internalMutation({
   args: {
     name: v.string(),
     description: v.string(),
@@ -57,7 +57,7 @@ export const publish = mutation({
     // Check if slug already exists
     const existing = await ctx.db
       .query("publicRecipes")
-      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .withIndex("by_slug", q => q.eq("slug", slug))
       .first();
 
     if (existing) {

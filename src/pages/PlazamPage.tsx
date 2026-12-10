@@ -2,7 +2,7 @@
  * Plazam — "Shazam du plat"
  * Take a photo of a dish → AI identifies it and gives the full recipe
  */
-import { useAction } from "convex/react";
+import { useAction, useConvexAuth } from "convex/react";
 import {
   Camera,
   ChefHat,
@@ -18,6 +18,7 @@ import {
 import React, { useCallback, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { ensureAnonSession, quotaUserMessage } from "@/lib/aiSession";
 import { api } from "../../convex/_generated/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -68,6 +69,7 @@ function compressImage(file: File): Promise<File> {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export function PlazamPage() {
+  const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
   const [phase, setPhase] = useState<"idle" | "previewing" | "analyzing" | "result" | "error">("idle");
   const [preview, setPreview] = useState<string | null>(null);
   const [result, setResult] = useState<PlazamResult | null>(null);
@@ -99,17 +101,18 @@ export function PlazamPage() {
 
   // ── Analyze ─────────────────────────────────────────────────────────────────
   const handleAnalyze = useCallback(async () => {
-    if (!preview) return;
+    if (!preview || isAuthLoading) return;
     setPhase("analyzing");
     setError(null);
 
     try {
+      const session = isAuthenticated ? undefined : await ensureAnonSession();
       // Re-fetch the file from the preview blob
       const blob = await fetch(preview).then((r) => r.blob());
       const file = await compressImage(new File([blob], "dish.jpg", { type: blob.type || "image/jpeg" }));
 
       // Upload to Convex storage
-      const uploadUrl = await generateUploadUrl();
+      const uploadUrl = await generateUploadUrl({ anonSession: session });
       const uploadResp = await fetch(uploadUrl, {
         method: "POST",
         headers: { "Content-Type": file.type },
@@ -118,11 +121,11 @@ export function PlazamPage() {
       const { storageId } = await uploadResp.json();
 
       // Get public URL
-      const imageUrl = await getStorageUrl({ storageId });
+      const imageUrl = await getStorageUrl({ storageId, anonSession: session });
       if (!imageUrl) throw new Error("Upload échoué");
 
       // Analyze
-      const resp = await analyzeDishPhoto({ imageUrl });
+      const resp = await analyzeDishPhoto({ imageUrl, anonSession: session });
 
       if (!resp.success) {
         setError(resp.error);
@@ -134,10 +137,10 @@ export function PlazamPage() {
       setPhase("result");
     } catch (err) {
       console.error("Plazam error:", err);
-      setError("Une erreur est survenue, réessaie avec une autre photo.");
+      setError(quotaUserMessage(err, "fr", "Une erreur est survenue, réessaie avec une autre photo."));
       setPhase("error");
     }
-  }, [preview, generateUploadUrl, getStorageUrl, analyzeDishPhoto]);
+  }, [preview, isAuthLoading, isAuthenticated, generateUploadUrl, getStorageUrl, analyzeDishPhoto]);
 
   // ── Reset ───────────────────────────────────────────────────────────────────
   const handleReset = useCallback(() => {

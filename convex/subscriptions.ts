@@ -1,13 +1,15 @@
-import { query, mutation } from "./_generated/server";
-import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { v } from "convex/values";
+import { internalMutation, mutation, query } from "./_generated/server";
 
 export const getByUserId = query({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => {
+    const caller = await getAuthUserId(ctx);
+    if (!caller || caller !== args.userId) return null;
     return await ctx.db
       .query("subscriptions")
-      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .withIndex("by_user", q => q.eq("userId", args.userId))
       .unique();
   },
 });
@@ -19,16 +21,22 @@ const FREE_DAILY_LIMIT = 3;
  * Returns { plan, isPro, usage, limit, canUse }
  */
 export const getStatus = query({
-  handler: async (ctx) => {
+  handler: async ctx => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
-      return { plan: "free", isPro: false, usage: 0, limit: FREE_DAILY_LIMIT, canUse: true };
+      return {
+        plan: "free",
+        isPro: false,
+        usage: 0,
+        limit: FREE_DAILY_LIMIT,
+        canUse: true,
+      };
     }
 
     // Get subscription
     const sub = await ctx.db
       .query("subscriptions")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .withIndex("by_user", q => q.eq("userId", userId))
       .unique();
 
     const isPro = sub?.plan === "pro" && sub?.status === "active";
@@ -37,7 +45,7 @@ export const getStatus = query({
     const today = new Date().toISOString().split("T")[0];
     const usage = await ctx.db
       .query("dailyUsage")
-      .withIndex("by_user_date", (q) => q.eq("userId", userId).eq("date", today))
+      .withIndex("by_user_date", q => q.eq("userId", userId).eq("date", today))
       .unique();
 
     const usageCount = usage?.suggestionsCount ?? 0;
@@ -59,14 +67,14 @@ export const getStatus = query({
  * Increment daily usage counter. Called after each suggestion generation.
  */
 export const incrementUsage = mutation({
-  handler: async (ctx) => {
+  handler: async ctx => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return { ok: false };
 
     const today = new Date().toISOString().split("T")[0];
     const existing = await ctx.db
       .query("dailyUsage")
-      .withIndex("by_user_date", (q) => q.eq("userId", userId).eq("date", today))
+      .withIndex("by_user_date", q => q.eq("userId", userId).eq("date", today))
       .unique();
 
     if (existing) {
@@ -90,13 +98,13 @@ export const incrementUsage = mutation({
  * Check if user can make a suggestion (hasn't hit limit).
  */
 export const canSuggest = query({
-  handler: async (ctx) => {
+  handler: async ctx => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return { canUse: true, remaining: FREE_DAILY_LIMIT }; // non-logged users can use freely (they can't save anyway)
 
     const sub = await ctx.db
       .query("subscriptions")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .withIndex("by_user", q => q.eq("userId", userId))
       .unique();
 
     if (sub?.plan === "pro" && sub?.status === "active") {
@@ -106,7 +114,7 @@ export const canSuggest = query({
     const today = new Date().toISOString().split("T")[0];
     const usage = await ctx.db
       .query("dailyUsage")
-      .withIndex("by_user_date", (q) => q.eq("userId", userId).eq("date", today))
+      .withIndex("by_user_date", q => q.eq("userId", userId).eq("date", today))
       .unique();
 
     const used = usage?.suggestionsCount ?? 0;
@@ -119,7 +127,7 @@ export const canSuggest = query({
 /**
  * Create or update a subscription (called from Stripe webhook or manually).
  */
-export const upsertSubscription = mutation({
+export const upsertSubscription = internalMutation({
   args: {
     userId: v.id("users"),
     plan: v.string(),
@@ -132,7 +140,7 @@ export const upsertSubscription = mutation({
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("subscriptions")
-      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .withIndex("by_user", q => q.eq("userId", args.userId))
       .unique();
 
     const now = Date.now();

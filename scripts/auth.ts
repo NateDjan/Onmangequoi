@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext, ConsoleMessage, Page } from "playwright";
 import { chromium } from "playwright";
-import { TEST_USER } from "./testUser";
+import { getTestUser } from "./testUser";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const TMP_DIR = join(__dirname, "..", "tmp");
@@ -159,9 +159,10 @@ export async function ensureTestUserExists(page: Page): Promise<void> {
 
   if (hasNameField) {
     console.log("[Auth] Creating test user account...");
-    await nameInput.fill(TEST_USER.name);
-    await page.locator("input[name='email']").fill(TEST_USER.email);
-    await page.locator("input[name='password']").fill(TEST_USER.password);
+    const testUser = getTestUser();
+    await nameInput.fill(testUser.name);
+    await page.locator("input[name='email']").fill(testUser.email);
+    await page.locator("input[name='password']").fill(testUser.password);
     await page.locator("button[type='submit']").click();
     await page.waitForTimeout(1000);
 
@@ -191,8 +192,9 @@ export async function signInTestUser(page: Page): Promise<void> {
   }
 
   console.log("[Auth] Signing in as test user...");
-  await page.locator("input[name='email']").fill(TEST_USER.email);
-  await page.locator("input[name='password']").fill(TEST_USER.password);
+  const testUser = getTestUser();
+  await page.locator("input[name='email']").fill(testUser.email);
+  await page.locator("input[name='password']").fill(testUser.password);
   await page.locator("button[type='submit']").click();
 
   await page.waitForTimeout(3000);

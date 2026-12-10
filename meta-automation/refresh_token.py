@@ -4,15 +4,18 @@ Refresh the Facebook page token.
 Run this when notified that the token is about to expire (every ~55 days).
 Natanel needs to provide a new user token from the Graph API Explorer.
 """
-import json, requests, sys
+import json, os, requests, sys
 from pathlib import Path
 
 APP_ID = "1434811375344063"
-APP_SECRET = "6e297cf7a49c460b66ee26618052e01f"
+APP_SECRET = os.environ.get("META_APP_SECRET", "").strip()
 PAGE_ID = "1079436381928091"
 CONFIG_PATH = Path(__file__).parent / "config.json"
 
 def refresh(user_token: str):
+    if not APP_SECRET:
+        print("META_APP_SECRET manquant")
+        sys.exit(1)
     # Exchange for long-lived user token
     resp = requests.get("https://graph.facebook.com/v19.0/oauth/access_token",
         params={"grant_type": "fb_exchange_token", "client_id": APP_ID,
@@ -42,14 +45,16 @@ def refresh(user_token: str):
     info = resp3.json().get("data", {})
     expires_at = info.get("expires_at")
     
-    # Update config
+    # Update expiry only. The page token stays in META_PAGE_TOKEN, not in git.
     import datetime
     config = json.loads(CONFIG_PATH.read_text())
-    config["page_token"] = page_token
+    config.pop("page_token", None)
     config["token_expires_ts"] = expires_at
     config["token_expires_readable"] = datetime.datetime.fromtimestamp(expires_at).strftime("%Y-%m-%d") if expires_at else "never"
-    CONFIG_PATH.write_text(json.dumps(config, indent=2))
+    CONFIG_PATH.write_text(json.dumps(config, indent=2) + "\n")
     print(f"✅ Token refreshed! Expires: {config['token_expires_readable']}")
+    print("Définis META_PAGE_TOKEN avec le nouveau page token (non écrit dans config.json).")
+    print(page_token)
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

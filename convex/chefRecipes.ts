@@ -3,10 +3,10 @@
  * Matched against user ingredients and shown with "Inspiré de la recette du Chef X".
  */
 import { v } from "convex/values";
-import { query, mutation } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 
 // ─── Store a chef recipe ──────────────────────────────────────────────────────
-export const store = mutation({
+export const store = internalMutation({
   args: {
     name: v.string(),
     chefName: v.string(),
@@ -27,14 +27,14 @@ export const store = mutation({
     // Check if recipe with same name already exists
     const existing = await ctx.db
       .query("chefRecipes")
-      .withIndex("by_name", (q) => q.eq("name", args.name))
+      .withIndex("by_name", q => q.eq("name", args.name))
       .first();
 
     if (existing) {
       // Update existing recipe
       await ctx.db.patch(existing._id, {
         ...args,
-        keyIngredients: args.keyIngredients.map((k) => k.toLowerCase().trim()),
+        keyIngredients: args.keyIngredients.map(k => k.toLowerCase().trim()),
         active: true,
       });
       return { id: existing._id, updated: true };
@@ -42,7 +42,7 @@ export const store = mutation({
 
     const id = await ctx.db.insert("chefRecipes", {
       ...args,
-      keyIngredients: args.keyIngredients.map((k) => k.toLowerCase().trim()),
+      keyIngredients: args.keyIngredients.map(k => k.toLowerCase().trim()),
       active: true,
       createdAt: Date.now(),
     });
@@ -51,7 +51,7 @@ export const store = mutation({
 });
 
 // ─── Update image URL for a chef recipe ───────────────────────────────────────
-export const updateImage = mutation({
+export const updateImage = internalMutation({
   args: {
     id: v.id("chefRecipes"),
     imageUrl: v.string(),
@@ -64,10 +64,10 @@ export const updateImage = mutation({
 // ─── Get all active chef recipes (for matching) ──────────────────────────────
 export const listActive = query({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     return await ctx.db
       .query("chefRecipes")
-      .withIndex("by_active", (q) => q.eq("active", true))
+      .withIndex("by_active", q => q.eq("active", true))
       .collect();
   },
 });
@@ -75,7 +75,7 @@ export const listActive = query({
 // ─── Get all chef recipes (admin view) ────────────────────────────────────────
 export const listAll = query({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     return await ctx.db.query("chefRecipes").collect();
   },
 });
@@ -90,24 +90,31 @@ export const findMatches = query({
   handler: async (ctx, { userIngredients, limit }) => {
     const allRecipes = await ctx.db
       .query("chefRecipes")
-      .withIndex("by_active", (q) => q.eq("active", true))
+      .withIndex("by_active", q => q.eq("active", true))
       .collect();
 
     // Normalize user ingredients for fuzzy matching
-    const normalizedUser = userIngredients.map((i) =>
-      i.toLowerCase().trim()
-        .normalize("NFD").replace(/[\u0300-\u036f]/g, "") // Remove accents
+    const normalizedUser = userIngredients.map(
+      i =>
+        i
+          .toLowerCase()
+          .trim()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, ""), // Remove accents
     );
 
     // Score each recipe by how many key ingredients the user has
-    const scored = allRecipes.map((recipe) => {
+    const scored = allRecipes.map(recipe => {
       const keyCount = recipe.keyIngredients.length;
       if (keyCount === 0) return { recipe, score: 0, matchedCount: 0 };
 
-      const matched = recipe.keyIngredients.filter((key) => {
-        const normalizedKey = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        return normalizedUser.some((userIng) =>
-          userIng.includes(normalizedKey) || normalizedKey.includes(userIng)
+      const matched = recipe.keyIngredients.filter(key => {
+        const normalizedKey = key
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        return normalizedUser.some(
+          userIng =>
+            userIng.includes(normalizedKey) || normalizedKey.includes(userIng),
         );
       });
 
@@ -120,11 +127,11 @@ export const findMatches = query({
 
     // Filter: need at least 60% match AND at least 2 key ingredients matched
     const matches = scored
-      .filter((s) => s.score >= 0.6 && s.matchedCount >= 2)
+      .filter(s => s.score >= 0.6 && s.matchedCount >= 2)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit ?? 3);
 
-    return matches.map((m) => ({
+    return matches.map(m => ({
       ...m.recipe,
       matchScore: m.score,
       matchedCount: m.matchedCount,
@@ -133,7 +140,7 @@ export const findMatches = query({
 });
 
 // ─── Delete a chef recipe ─────────────────────────────────────────────────────
-export const remove = mutation({
+export const remove = internalMutation({
   args: { id: v.id("chefRecipes") },
   handler: async (ctx, { id }) => {
     await ctx.db.delete(id);
@@ -143,8 +150,8 @@ export const remove = mutation({
 // ─── Count total chef recipes ─────────────────────────────────────────────────
 export const count = query({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     const all = await ctx.db.query("chefRecipes").collect();
-    return { total: all.length, active: all.filter((r) => r.active).length };
+    return { total: all.length, active: all.filter(r => r.active).length };
   },
 });

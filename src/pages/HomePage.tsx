@@ -25,6 +25,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useTranslatedConfig } from "@/hooks/useTranslatedConfig";
 import { api } from "../../convex/_generated/api";
 import { trackGenerateLead, trackSearch } from "@/lib/analytics";
+import { ensureAnonSession, quotaUserMessage } from "@/lib/aiSession";
 
 // ─── Types (shared with lazy sections chunk) ──────────────────────────────────
 import type {
@@ -179,10 +180,18 @@ export function HomePage() {
   const fetchAndStoreMenuImages = useAction(api.viktorTools.fetchAndStoreMenuImages);
   const createAnalysis = useMutation(api.photoAnalysis.createAnalysis);
   const [analysisId, setAnalysisId] = useState<Id<"photoAnalysis"> | null>(null);
+  const [anonSession, setAnonSession] = useState<string | undefined>();
   const analysisResult = useQuery(
     api.photoAnalysis.getAnalysis,
-    analysisId ? { id: analysisId } : "skip",
+    analysisId ? { id: analysisId, anonSession } : "skip",
   );
+
+  const callerSession = useCallback(async () => {
+    if (isAuthenticated) return undefined;
+    const token = await ensureAnonSession();
+    setAnonSession(token);
+    return token;
+  }, [isAuthenticated]);
 
   // Subscribe to async image generation results (Convex reactive)
   const sessionImages = useQuery(
@@ -466,12 +475,13 @@ export function HomePage() {
     setError(null);
 
     try {
+      const session = await callerSession();
       // Upload & analyze only the first photo (AI analysis endpoint handles one at a time)
       // Other photos' ingredients will be merged via text after analysis
       const firstFile = filesToAnalyze[0];
 
       // 1. Upload photo to Convex storage
-      const uploadUrl = await generateUploadUrl();
+      const uploadUrl = await generateUploadUrl({ anonSession: session });
       const uploadResponse = await fetch(uploadUrl, {
         method: "POST",
         headers: { "Content-Type": firstFile.type },
@@ -480,25 +490,25 @@ export function HomePage() {
       const { storageId } = await uploadResponse.json();
 
       // 2. Get public URL
-      const imageUrl = await getStorageUrl({ storageId });
+      const imageUrl = await getStorageUrl({ storageId, anonSession: session });
       if (!imageUrl) throw new Error(t("photoUploadError"));
 
       // 3. Create pending analysis record in Convex
-      const id = await createAnalysis({ storageId, imageUrl });
+      const id = await createAnalysis({ storageId, imageUrl, anonSession: session });
       setAnalysisId(id);
 
       // 4. Analyze directly via fal.ai Gemini vision — no agent startup, ~3s
-      analyzePhotoDirectly({ analysisId: id, imageUrl }).catch(() => {
+      analyzePhotoDirectly({ analysisId: id, imageUrl, anonSession: session }).catch(() => {
         // Fallback to cron agent if direct call fails
         triggerPhotoAnalysis({});
       });
       // useQuery (analysisResult) will pick up the result automatically via Convex reactive query
     } catch (err) {
       console.error("Photo analysis error:", err);
-      setError(t("photoError"));
+      setError(quotaUserMessage(err, lang, t("photoError")));
       setPhase("input");
     }
-  }, [photos, photoFile, generateUploadUrl, getStorageUrl, createAnalysis, triggerPhotoAnalysis, analyzePhotoDirectly]);
+  }, [photos, photoFile, generateUploadUrl, getStorageUrl, createAnalysis, triggerPhotoAnalysis, analyzePhotoDirectly, callerSession, lang, t]);
 
   // Confirm detected items and generate menus
   const handleConfirmAndGenerate = useCallback(async () => {
@@ -563,6 +573,7 @@ export function HomePage() {
     setMenuImages({});
 
     try {
+      const session = anonSession ?? (await callerSession());
       // Only pass recipeTypes when no specific "envie" is provided (backend handles it)
       const result = await suggestMenus({
         ingredients: allIngredients.join(", "),
@@ -571,6 +582,7 @@ export function HomePage() {
         recipeTypes: preferences.trim() ? undefined : recipeTypes,
         dietaryConstraints: dietaryConstraints.length > 0 ? dietaryConstraints : undefined,
         servings: servingsCount,
+        anonSession: session,
       });
       setMenus(result.menus as Menu[]);
       setHistorySaved(false);
@@ -615,24 +627,16 @@ export function HomePage() {
         fetchAndStoreMenuImages({
           imagePrompts: result.menus.map((m) => m.imagePrompt),
           dishNames: result.menus.map((m) => m.name),
+          anonSession: session,
         }).then((res) => {
           setImageSessionId(res.sessionId);
         }).catch(() => {/* images stay as skeleton on error */});
       }
     } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err ?? "");
-      const isQuota =
-        /429|spending cap|quota|rate limit|resource_exhausted/i.test(raw);
-      setError(
-        isQuota
-          ? (lang === "fr"
-              ? "Le service IA est temporairement saturé (quota mensuel atteint). Réessaie un peu plus tard."
-              : "The AI service is temporarily over quota. Please try again later.")
-          : t("genericError"),
-      );
+      setError(quotaUserMessage(err, lang, t("genericError")));
       setPhase("plan");
     }
-  }, [detectedItems, ingredients, preferences, planMode, recipeTypes, dietaryConstraints, servingsCount, suggestMenus, isAuthenticated, isAuthLoading, navigate, saveHistory, photoPreview, fetchAndStoreMenuImages, t, lang]);
+  }, [detectedItems, ingredients, preferences, planMode, recipeTypes, dietaryConstraints, servingsCount, suggestMenus, isAuthenticated, isAuthLoading, navigate, saveHistory, photoPreview, fetchAndStoreMenuImages, t, lang, anonSession, callerSession]);
 
   // Submit (text-only, no photo)
   const handleSubmit = useCallback(async () => {
@@ -690,6 +694,7 @@ export function HomePage() {
     setMenuImages({});
 
     try {
+      const session = anonSession ?? (await callerSession());
       const result = await suggestMenus({
         ingredients: trimmed,
         preferences: preferences.trim() || undefined,
@@ -697,6 +702,7 @@ export function HomePage() {
         recipeTypes: preferences.trim() ? undefined : recipeTypes,
         dietaryConstraints: dietaryConstraints.length > 0 ? dietaryConstraints : undefined,
         servings: servingsCount,
+        anonSession: session,
       });
       setMenus(result.menus as Menu[]);
       setHistorySaved(false);
@@ -740,21 +746,13 @@ export function HomePage() {
         fetchAndStoreMenuImages({
           imagePrompts: result.menus.map((m) => m.imagePrompt),
           dishNames: result.menus.map((m) => m.name),
+          anonSession: session,
         }).then((res) => {
           setImageSessionId(res.sessionId);
         }).catch(() => {/* images stay as skeleton on error */});
       }
     } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err ?? "");
-      const isQuota =
-        /429|spending cap|quota|rate limit|resource_exhausted/i.test(raw);
-      setError(
-        isQuota
-          ? (lang === "fr"
-              ? "Le service IA est temporairement saturé (quota mensuel atteint). Réessaie un peu plus tard."
-              : "The AI service is temporarily over quota. Please try again later.")
-          : t("genericError"),
-      );
+      setError(quotaUserMessage(err, lang, t("genericError")));
       setPhase("plan");
     }
   }, [
@@ -772,6 +770,8 @@ export function HomePage() {
     fetchAndStoreMenuImages,
     t,
     lang,
+    anonSession,
+    callerSession,
   ]);
 
   // Restart

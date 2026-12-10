@@ -4,7 +4,7 @@
  * This cuts image generation costs by ~95% at scale.
  */
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 
 // Look up a cached image by dish name (normalized)
 export const getCachedImage = query({
@@ -14,7 +14,7 @@ export const getCachedImage = query({
     const normalized = dishName.toLowerCase().trim();
     const record = await ctx.db
       .query("dishImages")
-      .withIndex("by_dish_name", (q) => q.eq("dishName", normalized))
+      .withIndex("by_dish_name", q => q.eq("dishName", normalized))
       .first();
     return record ? record.imageUrl : null;
   },
@@ -30,7 +30,7 @@ export const getCachedImagesBatch = query({
       const normalized = name.toLowerCase().trim();
       const record = await ctx.db
         .query("dishImages")
-        .withIndex("by_dish_name", (q) => q.eq("dishName", normalized))
+        .withIndex("by_dish_name", q => q.eq("dishName", normalized))
         .first();
       results.push(record ? record.imageUrl : null);
     }
@@ -39,7 +39,7 @@ export const getCachedImagesBatch = query({
 });
 
 // Store a newly generated image in the cache
-export const storeCachedImage = mutation({
+export const storeCachedImage = internalMutation({
   args: {
     dishName: v.string(),
     imageUrl: v.string(),
@@ -50,11 +50,14 @@ export const storeCachedImage = mutation({
     // Check if already exists (race condition safety)
     const existing = await ctx.db
       .query("dishImages")
-      .withIndex("by_dish_name", (q) => q.eq("dishName", normalized))
+      .withIndex("by_dish_name", q => q.eq("dishName", normalized))
       .first();
     if (existing) {
       // Update with newest URL
-      await ctx.db.patch(existing._id, { imageUrl, updatedAt: Date.now() } as never);
+      await ctx.db.patch(existing._id, {
+        imageUrl,
+        updatedAt: Date.now(),
+      } as never);
       return existing._id;
     }
     return await ctx.db.insert("dishImages", {
@@ -67,9 +70,9 @@ export const storeCachedImage = mutation({
 });
 
 // Clear ALL cached images (used when image prompt style changes)
-export const clearAll = mutation({
+export const clearAll = internalMutation({
   args: {},
-  handler: async (ctx) => {
+  handler: async ctx => {
     const records = await ctx.db.query("dishImages").collect();
     for (const record of records) {
       await ctx.db.delete(record._id);
@@ -82,7 +85,7 @@ export const clearAll = mutation({
 export const getCacheStats = query({
   args: {},
   returns: v.object({ totalCached: v.number() }),
-  handler: async (ctx) => {
+  handler: async ctx => {
     const records = await ctx.db.query("dishImages").collect();
     return { totalCached: records.length };
   },

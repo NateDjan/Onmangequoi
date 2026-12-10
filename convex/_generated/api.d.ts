@@ -10,9 +10,12 @@
 
 import type * as ViktorSpacesEmail from "../ViktorSpacesEmail.js";
 import type * as adminStats from "../adminStats.js";
+import type * as aiAccess from "../aiAccess.js";
+import type * as aiSessionHttp from "../aiSessionHttp.js";
 import type * as auth from "../auth.js";
 import type * as chefRecipes from "../chefRecipes.js";
 import type * as constants from "../constants.js";
+import type * as cronHttp from "../cronHttp.js";
 import type * as dishImages from "../dishImages.js";
 import type * as heroImage from "../heroImage.js";
 import type * as http from "../http.js";
@@ -37,9 +40,12 @@ import type {
 declare const fullApi: ApiFromModules<{
   ViktorSpacesEmail: typeof ViktorSpacesEmail;
   adminStats: typeof adminStats;
+  aiAccess: typeof aiAccess;
+  aiSessionHttp: typeof aiSessionHttp;
   auth: typeof auth;
   chefRecipes: typeof chefRecipes;
   constants: typeof constants;
+  cronHttp: typeof cronHttp;
   dishImages: typeof dishImages;
   heroImage: typeof heroImage;
   http: typeof http;
