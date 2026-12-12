@@ -16,9 +16,9 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import React, { useCallback, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ensureAnonSession, quotaUserMessage } from "@/lib/aiSession";
+import { ensureAnonSession, isUserQuotaError, quotaUserMessage } from "@/lib/aiSession";
 import { api } from "../../convex/_generated/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -69,6 +69,7 @@ function compressImage(file: File): Promise<File> {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export function PlazamPage() {
+  const navigate = useNavigate();
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
   const [phase, setPhase] = useState<"idle" | "previewing" | "analyzing" | "result" | "error">("idle");
   const [preview, setPreview] = useState<string | null>(null);
@@ -128,7 +129,11 @@ export function PlazamPage() {
       const resp = await analyzeDishPhoto({ imageUrl, anonSession: session });
 
       if (!resp.success) {
-        setError(resp.error);
+        if (!isAuthenticated && isUserQuotaError(resp.error)) {
+          navigate("/signup");
+          return;
+        }
+        setError(quotaUserMessage(resp.error, "fr", resp.error));
         setPhase("error");
         return;
       }
@@ -137,10 +142,14 @@ export function PlazamPage() {
       setPhase("result");
     } catch (err) {
       console.error("Plazam error:", err);
+      if (!isAuthenticated && isUserQuotaError(err)) {
+        navigate("/signup");
+        return;
+      }
       setError(quotaUserMessage(err, "fr", "Une erreur est survenue, réessaie avec une autre photo."));
       setPhase("error");
     }
-  }, [preview, isAuthLoading, isAuthenticated, generateUploadUrl, getStorageUrl, analyzeDishPhoto]);
+  }, [preview, isAuthLoading, isAuthenticated, generateUploadUrl, getStorageUrl, analyzeDishPhoto, navigate]);
 
   // ── Reset ───────────────────────────────────────────────────────────────────
   const handleReset = useCallback(() => {

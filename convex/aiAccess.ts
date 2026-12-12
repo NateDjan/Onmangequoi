@@ -13,6 +13,7 @@ import {
   isOverLimit,
   type LimitProfile,
   QUOTA_ERROR,
+  refundedUsage,
   SESSION_TTL_MS,
   todayUtc,
   USAGE_LIMITS,
@@ -185,7 +186,7 @@ export async function applyConsume(
     anonSession?: string;
     kind: UsageKind;
   },
-): Promise<{ subjectKey: string }> {
+): Promise<{ subjectKey: string; quotaKeys: string[] }> {
   const { userId, anonSession, kind } = args;
   const date = todayUtc();
 
@@ -204,7 +205,7 @@ export async function applyConsume(
     if (kind === "suggestions") {
       await bumpDailyUsage(ctx, userId, date);
     }
-    return { subjectKey };
+    return { subjectKey, quotaKeys: [subjectKey] };
   }
 
   if (!anonSession) {
@@ -239,13 +240,78 @@ export async function applyConsume(
     }
   }
 
+  const quotaKeys = ipKey ? [subjectKey, ipKey] : [subjectKey];
   counts[kind] += 1;
   await writeUsage(ctx, subjectKey, date, counts);
   if (ipKey && ipCounts) {
     ipCounts[kind] += 1;
     await writeUsage(ctx, ipKey, date, ipCounts);
   }
-  return { subjectKey };
+  return { subjectKey, quotaKeys };
+}
+
+const QUOTA_KEY_PREFIX = /^(user:|anon:|ip:)/;
+
+/**
+ * Gives back one pre-charged counter (attempt, vision, image batch, …).
+ * Refuses `suggestions`: a menu that was actually returned must stay counted,
+ * and this function is the only refund path.
+ * The first key is the caller's own counter. If that one is already zero,
+ * nothing else is touched — a second refund cannot eat another visitor's IP tally.
+ */
+export async function applyRefundKeys(
+  ctx: MutationCtx,
+  quotaKeys: string[],
+  kind: UsageKind,
+): Promise<boolean> {
+  if (kind === "suggestions") return false;
+  const safe = quotaKeys.filter(key => QUOTA_KEY_PREFIX.test(key));
+  if (safe.length === 0) return false;
+  const date = todayUtc();
+  let refundedSubject = false;
+  for (let index = 0; index < safe.length; index++) {
+    const key = safe[index]!;
+    const counts = await readUsage(ctx, key, date);
+    const next = refundedUsage(counts, kind);
+    if (!next) {
+      if (index === 0) return false;
+      continue;
+    }
+    await writeUsage(ctx, key, date, next);
+    if (index === 0) refundedSubject = true;
+  }
+  return refundedSubject;
+}
+
+async function chargedQuotaKeys(
+  ctx: QueryCtx | MutationCtx,
+  userId: Id<"users"> | null,
+  anonSession: string | undefined,
+): Promise<string[]> {
+  if (userId) return [`user:${userId}`];
+  if (!anonSession) throw new Error("Non authentifié");
+  const session = await ctx.db
+    .query("aiSessions")
+    .withIndex("by_token", q => q.eq("token", anonSession))
+    .unique();
+  if (!session || session.expiresAt < Date.now()) {
+    throw new Error("Session expirée");
+  }
+  const keys = [`anon:${session.anonId}`];
+  if (session.ipHash) keys.push(`ip:${session.ipHash}`);
+  return keys;
+}
+
+export async function applyRefund(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<"users"> | null;
+    anonSession?: string;
+    kind: UsageKind;
+  },
+): Promise<boolean> {
+  const keys = await chargedQuotaKeys(ctx, args.userId, args.anonSession);
+  return applyRefundKeys(ctx, keys, args.kind);
 }
 
 export const consume = internalMutation({
@@ -254,8 +320,26 @@ export const consume = internalMutation({
     anonSession: v.optional(v.string()),
     kind: usageKind,
   },
-  returns: v.object({ subjectKey: v.string() }),
+  returns: v.object({
+    subjectKey: v.string(),
+    quotaKeys: v.array(v.string()),
+  }),
   handler: async (ctx, args) => applyConsume(ctx, args),
+});
+
+/** Internal only. Public clients have no refund mutation. */
+export const refund = internalMutation({
+  args: {
+    userId: v.union(v.id("users"), v.null()),
+    anonSession: v.optional(v.string()),
+    kind: usageKind,
+  },
+  returns: v.object({ refunded: v.boolean() }),
+  handler: async (ctx, args) => {
+    const refunded = await applyRefund(ctx, args);
+    if (refunded) console.log(`[quota] refunded kind=${args.kind}`);
+    return { refunded };
+  },
 });
 
 export const assertCaller = internalQuery({
