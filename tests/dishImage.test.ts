@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { normalizeDishCacheKey } from "../convex/dishCacheKey.ts";
+import {
+  canonicalDishCacheKey,
+  dishCacheLookupKeys,
+  familyDishCacheKey,
+  normalizeDishCacheKey,
+} from "../convex/dishCacheKey.ts";
 import { dishImageResult, isStorageId } from "../convex/dishImageRoute.ts";
 import {
   DISH_IMAGE_PLACEHOLDER,
-  GEMINI_IMAGE_MODEL,
   extractGeminiInlineImage,
+  GEMINI_IMAGE_MODEL,
   requireGeminiKey,
 } from "../convex/geminiImage.ts";
+import {
+  DEFAULT_DAILY_IMAGE_BUDGET,
+  parseDailyImageBudget,
+} from "../convex/imageBudget.ts";
 
 describe("dish image cache key", () => {
   test("matches accent, stopword, and word-order variants", () => {
@@ -21,6 +30,41 @@ describe("dish image cache key", () => {
     const key = normalizeDishCacheKey("Soupe de tomates");
     assert.equal(normalizeDishCacheKey(key), key);
     assert.notEqual(key, normalizeDishCacheKey("Poulet rôti"));
+  });
+
+  test("plurals and method words share a near-duplicate key", () => {
+    assert.equal(
+      canonicalDishCacheKey("Tomates farcies"),
+      canonicalDishCacheKey("Tomate farcie"),
+    );
+    assert.equal(
+      familyDishCacheKey("Poulet rôti au riz"),
+      familyDishCacheKey("Poulet grillé et riz"),
+    );
+    assert.equal(familyDishCacheKey("Poulet rôti au riz"), "poulet riz");
+    const lookup = dishCacheLookupKeys("Poulets rôtis au riz");
+    assert.equal(lookup[0], "poulet riz roti");
+    assert.ok(lookup.includes("poulet riz"));
+  });
+
+  test("a one-word dish does not reuse a different preparation", () => {
+    assert.equal(familyDishCacheKey("Poulet rôti"), "");
+    assert.notEqual(
+      canonicalDishCacheKey("Poulet rôti"),
+      canonicalDishCacheKey("Soupe de tomates"),
+    );
+  });
+});
+
+describe("daily image budget", () => {
+  test("defaults to 30 and treats 0 as off", () => {
+    assert.equal(DEFAULT_DAILY_IMAGE_BUDGET, 30);
+    assert.equal(parseDailyImageBudget(undefined), 30);
+    assert.equal(parseDailyImageBudget("  "), 30);
+    assert.equal(parseDailyImageBudget("0"), 0);
+    assert.equal(parseDailyImageBudget("15"), 15);
+    assert.equal(parseDailyImageBudget("nope"), 30);
+    assert.equal(parseDailyImageBudget("-3"), 30);
   });
 });
 

@@ -285,13 +285,3 @@ export function assertImageBatch(prompts: string[], names: string[]): void {
   }
 }
 
-/** Unused by the app. Social image scripts still read FAL_KEY themselves. */
-export function requireFalKey(env: { FAL_KEY?: string }): string {
-  const key = env.FAL_KEY?.trim() ?? "";
-  if (!key) {
-    throw new Error(
-      "FAL_KEY manquant : définis la variable d'environnement Convex FAL_KEY.",
-    );
-  }
-  return key;
-}

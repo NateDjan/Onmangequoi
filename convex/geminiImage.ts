@@ -1,5 +1,5 @@
 /**
- * Dish photos via the Gemini API (Google AI Studio), not fal.ai.
+ * Dish photos via the Gemini API (Google AI Studio).
  *
  * Model: gemini-3.1-flash-lite-image (Nano Banana 2 Lite).
  * The image-generation guide calls it the fastest and cheapest Gemini image
