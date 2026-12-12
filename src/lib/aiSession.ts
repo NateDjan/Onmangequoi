@@ -1,4 +1,8 @@
-import { QUOTA_ERROR } from "../../convex/quotaPolicy";
+import {
+  explainAiFailure,
+  isUserQuotaMessage,
+  QUOTA_ERROR,
+} from "../../convex/quotaPolicy";
 
 const ANON_ID_KEY = "omq_anon_id_v1";
 const SESSION_KEY = "omq_ai_session_v1";
@@ -84,21 +88,30 @@ export async function ensureAnonSession(): Promise<string> {
   return data.token;
 }
 
-const QUOTA_RE = /429|spending cap|quota|rate limit|resource_exhausted/i;
-
-export function isQuotaError(err: unknown): boolean {
-  const raw = err instanceof Error ? err.message : String(err ?? "");
-  return QUOTA_RE.test(raw);
+function messageOf(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return String(err ?? "");
 }
 
-/** Same copy the generator already shows for provider 429s. */
+/** The caller's own daily limit (anonymous 1, free 3, Pro safety cap). */
+export function isQuotaError(err: unknown): boolean {
+  return isUserQuotaMessage(messageOf(err));
+}
+
+export function isUserQuotaError(err: unknown): boolean {
+  return isQuotaError(err);
+}
+
+/**
+ * User daily limit keeps the plan upsell.
+ * A provider outage is a separate, temporary message.
+ * The "attempt was not counted" clause is included only after the server refund.
+ */
 export function quotaUserMessage(
   err: unknown,
   lang: string,
   generic: string,
+  userQuotaText?: string,
 ): string {
-  if (!isQuotaError(err)) return generic;
-  return lang === "fr"
-    ? "Le service IA est temporairement saturé (quota mensuel atteint). Réessaie un peu plus tard."
-    : "The AI service is temporarily over quota. Please try again later.";
+  return explainAiFailure(messageOf(err), lang, generic, userQuotaText);
 }

@@ -7,22 +7,30 @@ import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
 import { action, internalAction } from "./_generated/server";
-import { DISH_IMAGE_PLACEHOLDER, generateGeminiImage, requireGeminiKey } from "./geminiImage";
+import {
+  DISH_IMAGE_PLACEHOLDER,
+  generateGeminiImage,
+  requireGeminiKey,
+} from "./geminiImage";
 import {
   bytesToBase64,
   callGeminiJson,
   callGeminiVision,
   type JsonSchema,
 } from "./geminiText";
-import { QUOTA_ERROR } from "./quotaPolicy";
 import type { UsageKind } from "./quotaPolicy";
 import {
   assertBoundedText,
   assertImageBatch,
   assertSuggestInput,
   isConvexStorageUrl,
+  isProviderFailureMessage,
+  isUserQuotaMessage,
   MAX_SEARCH_CHARS,
   MAX_STORAGE_ID_CHARS,
+  PROVIDER_OUTAGE_ERROR,
+  PROVIDER_OUTAGE_REFUNDED,
+  QUOTA_ERROR,
 } from "./quotaPolicy";
 
 declare const process: { env: Record<string, string | undefined> };
@@ -31,14 +39,65 @@ async function gate(
   ctx: ActionCtx,
   anonSession: string | undefined,
   kind: UsageKind,
-): Promise<string> {
+): Promise<{ subjectKey: string; quotaKeys: string[] }> {
   const userId = await getAuthUserId(ctx);
-  const result = await ctx.runMutation(internal.aiAccess.consume, {
+  return await ctx.runMutation(internal.aiAccess.consume, {
     userId,
     anonSession,
     kind,
   });
-  return result.subjectKey;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error ?? "");
+}
+
+/**
+ * Returns the pre-charged attempt only when the failure is the provider's.
+ * Never called with a menu that was already handed back to the client.
+ */
+async function refundProviderAttempt(
+  ctx: ActionCtx,
+  anonSession: string | undefined,
+  kind: UsageKind,
+  error: unknown,
+): Promise<boolean> {
+  if (!isProviderFailureMessage(errorText(error))) return false;
+  try {
+    const userId = await getAuthUserId(ctx);
+    const result = await ctx.runMutation(internal.aiAccess.refund, {
+      userId,
+      anonSession,
+      kind,
+    });
+    return result.refunded;
+  } catch (refundError) {
+    console.error(
+      "[quota] refund failed:",
+      refundError instanceof Error ? refundError.message : refundError,
+    );
+    return false;
+  }
+}
+
+async function failGeneration(
+  ctx: ActionCtx,
+  anonSession: string | undefined,
+  kind: UsageKind,
+  errorMessage: string,
+): Promise<never> {
+  if (isProviderFailureMessage(errorMessage)) {
+    const refunded = await refundProviderAttempt(
+      ctx,
+      anonSession,
+      kind,
+      errorMessage,
+    );
+    throw new Error(
+      refunded ? PROVIDER_OUTAGE_REFUNDED : PROVIDER_OUTAGE_ERROR,
+    );
+  }
+  throw new Error(errorMessage);
 }
 
 function schemaKeysFromOutputSchema(outputSchema: {
@@ -91,7 +150,11 @@ async function callStructuredAI(args: {
 }): Promise<{ result: Record<string, unknown> | null; error: string | null }> {
   try {
     const result = await callGeminiJson({
-      prompt: buildStructuredPrompt(args.prompt, args.input_text, args.output_schema),
+      prompt: buildStructuredPrompt(
+        args.prompt,
+        args.input_text,
+        args.output_schema,
+      ),
       schema: args.output_schema as JsonSchema,
       apiKey: requireGeminiKey(process.env),
     });
@@ -661,7 +724,12 @@ export const suggestMenus = action({
         });
 
         if (aiResponse.error || !aiResponse.result) {
-          throw new Error(aiResponse.error ?? "Impossible de générer le menu");
+          throw await failGeneration(
+            ctx,
+            anonSession,
+            "suggestionAttempts",
+            aiResponse.error ?? "Impossible de générer le menu",
+          );
         }
 
         const singleMenu: Array<
@@ -766,7 +834,12 @@ export const suggestMenus = action({
       });
 
       if (aiResponse.error || !aiResponse.result) {
-        throw new Error(aiResponse.error ?? "Impossible de générer les menus");
+        throw await failGeneration(
+          ctx,
+          anonSession,
+          "suggestionAttempts",
+          aiResponse.error ?? "Impossible de générer les menus",
+        );
       }
 
       const data = aiResponse.result;
@@ -911,7 +984,12 @@ Pour chaque créneau (ex: slot_lun_soir), fournis :
     });
 
     if (aiResponse.error || !aiResponse.result) {
-      throw new Error(aiResponse.error ?? "Impossible de générer le planning");
+      throw await failGeneration(
+        ctx,
+        anonSession,
+        "suggestionAttempts",
+        aiResponse.error ?? "Impossible de générer le planning",
+      );
     }
 
     const data = aiResponse.result;
@@ -990,7 +1068,8 @@ async function loadInlineImage(
   if (!response.ok) {
     throw new Error(`Lecture photo impossible (${response.status})`);
   }
-  const headerType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+  const headerType =
+    response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
   const mimeType = headerType.startsWith("image/") ? headerType : "image/jpeg";
   const bytes = new Uint8Array(await response.arrayBuffer());
   return { base64: bytesToBase64(bytes), mimeType };
@@ -1051,7 +1130,7 @@ export const analyzePhotoDirectly = action({
     itemCount: v.number(),
   }),
   handler: async (ctx, { analysisId, anonSession }) => {
-    const subjectKey = await gate(ctx, anonSession, "vision");
+    const { subjectKey } = await gate(ctx, anonSession, "vision");
     const record = await ctx.runQuery(internal.photoAnalysis.getInternal, {
       id: analysisId,
     });
@@ -1101,10 +1180,19 @@ export const analyzePhotoDirectly = action({
       return { success: true, itemCount: items.length };
     } catch (e) {
       console.error("analyzePhotoDirectly error:", e);
+      const providerFailure = isProviderFailureMessage(errorText(e));
+      const refunded = providerFailure
+        ? await refundProviderAttempt(ctx, anonSession, "vision", e)
+        : false;
+      const summary = providerFailure
+        ? refunded
+          ? PROVIDER_OUTAGE_REFUNDED
+          : PROVIDER_OUTAGE_ERROR
+        : "L'analyse a échoué, réessaie avec une nouvelle photo";
       await ctx.runMutation(internal.photoAnalysis.updateAnalysis, {
         id: analysisId,
         status: "error",
-        summary: "L'analyse a échoué, réessaie avec une nouvelle photo",
+        summary,
       });
       return { success: false, itemCount: 0 };
     }
@@ -1205,8 +1293,10 @@ export const fetchAndStoreMenuImages = action({
     // not to a full cache hit.
     if (jobsToGenerate.length > 0) {
       let quotaBlocked = false;
+      let quotaKeys: string[] | undefined;
       try {
-        await gate(ctx, anonSession, "imageBatches");
+        const charged = await gate(ctx, anonSession, "imageBatches");
+        quotaKeys = charged.quotaKeys;
       } catch (error) {
         if (!isQuotaFailure(error)) throw error;
         quotaBlocked = true;
@@ -1222,15 +1312,21 @@ export const fetchAndStoreMenuImages = action({
             cachedUrl: DISH_IMAGE_PLACEHOLDER,
           })),
         });
-        for (const job of jobsToGenerate) cachedUrls[job.index] = DISH_IMAGE_PLACEHOLDER;
+        for (const job of jobsToGenerate)
+          cachedUrls[job.index] = DISH_IMAGE_PLACEHOLDER;
       } else {
         await ctx.runMutation(internal.pendingImages.createPendingBatch, {
           sessionId: sid,
           jobs: jobsToGenerate,
+          quotaKeys,
         });
 
         try {
-          await ctx.scheduler.runAfter(0, internal.viktorTools.processPendingImages, {});
+          await ctx.scheduler.runAfter(
+            0,
+            internal.viktorTools.processPendingImages,
+            {},
+          );
         } catch (error) {
           console.error("[images] failed to schedule image jobs:", error);
         }
@@ -1351,7 +1447,11 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
         apiKey: requireGeminiKey(process.env),
         timeoutMs: 25_000,
       });
-      if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+      if (
+        !parsedJson ||
+        typeof parsedJson !== "object" ||
+        Array.isArray(parsedJson)
+      ) {
         return {
           success: false as const,
           error: "Impossible d'identifier un plat dans cette image",
@@ -1390,6 +1490,19 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
       };
     } catch (e) {
       console.error("analyzeDishPhoto error:", e);
+      if (isUserQuotaMessage(errorText(e))) throw e;
+      if (isProviderFailureMessage(errorText(e))) {
+        const refunded = await refundProviderAttempt(
+          ctx,
+          anonSession,
+          "suggestionAttempts",
+          e,
+        );
+        return {
+          success: false as const,
+          error: refunded ? PROVIDER_OUTAGE_REFUNDED : PROVIDER_OUTAGE_ERROR,
+        };
+      }
       return {
         success: false as const,
         error: "L'analyse a échoué, réessaie avec une photo plus nette du plat",
@@ -1407,8 +1520,9 @@ export const quickAiSearch = action({
     if (!userId) throw new Error("Non authentifié");
     assertBoundedText(query, MAX_SEARCH_CHARS, "Question");
     await gate(ctx, undefined, "searches");
-    const result = await callGeminiJson({
-      prompt: `Tu es un assistant culinaire. Réponds de façon concise et utile en français.
+    try {
+      const result = await callGeminiJson({
+        prompt: `Tu es un assistant culinaire. Réponds de façon concise et utile en français.
 
 DONNÉES UTILISATEUR :
 ${query}
@@ -1418,15 +1532,29 @@ FORMAT DE RÉPONSE — OBLIGATOIRE :
 - L'objet DOIT contenir EXACTEMENT ces clés : answer (string).
 - Les tableaux (ingredients, steps, extras) sont des arrays de strings.
 - servings et calories sont des entiers.`,
-      schema: {
-        type: "object",
-        properties: {
-          answer: { type: "string", description: "Réponse courte et utile" },
+        schema: {
+          type: "object",
+          properties: {
+            answer: { type: "string", description: "Réponse courte et utile" },
+          },
         },
-      },
-      apiKey: requireGeminiKey(process.env),
-    });
-    return String(result.answer ?? JSON.stringify(result));
+        apiKey: requireGeminiKey(process.env),
+      });
+      return String(result.answer ?? JSON.stringify(result));
+    } catch (error) {
+      if (isProviderFailureMessage(errorText(error))) {
+        const refunded = await refundProviderAttempt(
+          ctx,
+          undefined,
+          "searches",
+          error,
+        );
+        throw new Error(
+          refunded ? PROVIDER_OUTAGE_REFUNDED : PROVIDER_OUTAGE_ERROR,
+        );
+      }
+      throw error;
+    }
   },
 });
 
@@ -1444,6 +1572,7 @@ async function processPendingImageJobs(ctx: ActionCtx): Promise<{
 }> {
   const jobs: Array<{
     _id: string;
+    sessionId: string;
     dishName: string;
     imagePrompt: string;
   }> = await ctx.runQuery(internal.pendingImages.getPendingJobs, {});
@@ -1472,25 +1601,28 @@ async function processPendingImageJobs(ctx: ActionCtx): Promise<{
   };
 
   for (const job of jobs) {
+    let providerFailure = false;
     try {
       await ctx.runMutation(internal.pendingImages.updateImageJob, {
         id: job._id as never,
         status: "processing",
       });
 
-      const generated = await generateGeminiImage(
+      const outcome = await generateGeminiImage(
         buildPrompt(job.dishName, job.imagePrompt),
         process.env,
       );
-      const stored = generated
-        ? await storeDishImage(ctx, generated.bytes, generated.mimeType)
+      const stored = outcome.ok
+        ? await storeDishImage(ctx, outcome.bytes, outcome.mimeType)
         : null;
+      if (!outcome.ok) providerFailure = outcome.providerFailure;
 
       if (stored) {
         await ctx.runMutation(internal.pendingImages.updateImageJob, {
           id: job._id as never,
           status: "done",
           imageUrl: stored.imageUrl,
+          providerFailure: false,
         });
         await ctx.runMutation(internal.dishImages.storeCachedImage, {
           dishName: job.dishName,
@@ -1505,18 +1637,46 @@ async function processPendingImageJobs(ctx: ActionCtx): Promise<{
           id: job._id as never,
           status: "done",
           imageUrl: DISH_IMAGE_PLACEHOLDER,
+          providerFailure,
         });
         failed++;
         details.push(`placeholder ${job.dishName}`);
       }
     } catch (e) {
       failed++;
+      providerFailure = isProviderFailureMessage(errorText(e));
       details.push(`placeholder ${job.dishName}: ${e}`);
-      await ctx.runMutation(internal.pendingImages.updateImageJob, {
-        id: job._id as never,
-        status: "done",
-        imageUrl: DISH_IMAGE_PLACEHOLDER,
-      }).catch(() => {});
+      await ctx
+        .runMutation(internal.pendingImages.updateImageJob, {
+          id: job._id as never,
+          status: "done",
+          imageUrl: DISH_IMAGE_PLACEHOLDER,
+          providerFailure,
+        })
+        .catch(() => {});
+    }
+    if (job.sessionId) {
+      await ctx
+        .runMutation(internal.pendingImages.settleImageBatchQuota, {
+          sessionId: job.sessionId,
+        })
+        .catch(error => {
+          console.error("[images] quota settle failed:", error);
+        });
+    }
+  }
+
+  // The queue is drained ten at a time. Continue so a larger batch can finish
+  // and settle its charge (a stuck tail would keep the attempt counted).
+  if (jobs.length === 10) {
+    try {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.viktorTools.processPendingImages,
+        {},
+      );
+    } catch (error) {
+      console.error("[images] failed to continue image queue:", error);
     }
   }
 

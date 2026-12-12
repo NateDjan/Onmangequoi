@@ -68,6 +68,9 @@ const schema = defineSchema({
     imagePrompt: v.string(),
     status: v.string(), // "pending" | "processing" | "done" | "error"
     imageUrl: v.optional(v.string()),
+    // Set on jobs that spent an imageBatches charge. Cleared once the batch is settled.
+    quotaKeys: v.optional(v.array(v.string())),
+    providerFailure: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_session", ["sessionId"])

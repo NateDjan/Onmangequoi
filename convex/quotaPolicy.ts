@@ -8,6 +8,14 @@
 
 export const QUOTA_ERROR = "429 quota exceeded";
 
+/**
+ * Stable codes thrown after a Gemini/network failure.
+ * REFUNDED is used only once the server has actually given the attempt back.
+ * Neither code is a public refund API — the client cannot choose which one it gets.
+ */
+export const PROVIDER_OUTAGE_ERROR = "503 provider unavailable";
+export const PROVIDER_OUTAGE_REFUNDED = "503 provider unavailable refunded";
+
 export type UsageKind =
   | "suggestions"
   | "suggestionAttempts"
@@ -98,6 +106,100 @@ export function todayUtc(now = Date.now()): string {
 
 export function isOverLimit(used: number, limit: number): boolean {
   return used >= limit;
+}
+
+/** The app's own daily limit, as opposed to a Gemini 429. */
+export function isUserQuotaMessage(message: string): boolean {
+  return message.includes(QUOTA_ERROR);
+}
+
+/**
+ * True when Gemini (or the network in front of it) failed and the caller
+ * received nothing useful: 429 / spending cap, 5xx, timeouts, transport errors.
+ * The app's own "429 quota exceeded" is never a provider failure, so a client
+ * cannot relabel its daily limit as an outage.
+ */
+export function isProviderFailureMessage(message: string): boolean {
+  if (isUserQuotaMessage(message)) return false;
+  if (
+    message.includes(PROVIDER_OUTAGE_REFUNDED) ||
+    message.includes(PROVIDER_OUTAGE_ERROR)
+  ) {
+    return false;
+  }
+  const text = message.toLowerCase();
+  if (text.includes("resource_exhausted")) return true;
+  if (text.includes("spending cap")) return true;
+  if (text.includes("rate limit") || text.includes("rate_limit")) return true;
+  if (text.includes("exceeded your current quota")) return true;
+  if (text.includes("gemini_api_key manquant")) return true;
+  if (/http\s+429\b/.test(text)) return true;
+  if (/http\s+5\d\d\b/.test(text)) return true;
+  if (/http\s+0\b/.test(text)) return true;
+  if (/http\s+401\b/.test(text)) return true;
+  if (/http\s+403\b/.test(text)) return true;
+  if (/http\s+408\b/.test(text)) return true;
+  if (text.includes("timeout") || text.includes("timed out")) return true;
+  if (
+    text.includes("operation was aborted") ||
+    text.includes("fetch failed") ||
+    text.includes("econnreset") ||
+    text.includes("enotfound") ||
+    text.includes("eai_again") ||
+    text.includes("socket hang up")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * One step back on a pre-charged counter.
+ * A delivered suggestion is never undone — that counter only moves forward.
+ */
+export function refundedUsage(
+  counts: UsageCounts,
+  kind: UsageKind,
+): UsageCounts | null {
+  if (kind === "suggestions") return null;
+  if (counts[kind] <= 0) return null;
+  return { ...counts, [kind]: counts[kind] - 1 };
+}
+
+const PROVIDER_OUTAGE_FR =
+  "Notre IA est momentanément indisponible, réessaie dans quelques minutes";
+const PROVIDER_OUTAGE_EN =
+  "Our AI is temporarily unavailable. Try again in a few minutes";
+
+/**
+ * Daily-limit copy stays the plan upsell.
+ * The "attempt was not counted" clause is only for PROVIDER_OUTAGE_REFUNDED,
+ * which the server sends after the refund has been written.
+ */
+export function explainAiFailure(
+  message: string,
+  lang: string,
+  generic: string,
+  userQuotaText?: string,
+): string {
+  if (isUserQuotaMessage(message)) {
+    if (userQuotaText) return userQuotaText;
+    return lang === "fr"
+      ? "Tu as atteint ta limite de 3 suggestions gratuites aujourd'hui ! Passe à Pro pour des suggestions illimitées."
+      : "You've reached your limit of 3 free suggestions today! Upgrade to Pro for unlimited suggestions.";
+  }
+  if (message.includes(PROVIDER_OUTAGE_REFUNDED)) {
+    return lang === "fr"
+      ? `${PROVIDER_OUTAGE_FR} — ton essai n'a pas été décompté.`
+      : `${PROVIDER_OUTAGE_EN} — this attempt was not counted.`;
+  }
+  if (
+    message.includes(PROVIDER_OUTAGE_ERROR) ||
+    isProviderFailureMessage(message)
+  ) {
+    return lang === "fr" ? `${PROVIDER_OUTAGE_FR}.` : `${PROVIDER_OUTAGE_EN}.`;
+  }
+  return generic;
 }
 
 export function isAnonId(value: string): boolean {

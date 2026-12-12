@@ -25,7 +25,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useTranslatedConfig } from "@/hooks/useTranslatedConfig";
 import { api } from "../../convex/_generated/api";
 import { trackGenerateLead, trackSearch } from "@/lib/analytics";
-import { ensureAnonSession, quotaUserMessage } from "@/lib/aiSession";
+import { ensureAnonSession, isUserQuotaError, quotaUserMessage } from "@/lib/aiSession";
 
 // ─── Types (shared with lazy sections chunk) ──────────────────────────────────
 import type {
@@ -245,10 +245,12 @@ export function HomePage() {
     } else if (analysisResult.status === "error") {
       setAnalysisId(null);
       setDetectedItems([]);
-      setAnalysisSummary(analysisResult.summary);
+      setAnalysisSummary(
+        quotaUserMessage(analysisResult.summary, lang, analysisResult.summary),
+      );
       setPhase("confirm");
     }
-  }, [analysisResult]);
+  }, [analysisResult, lang]);
 
   // Client-side safety timeout: if analyzing takes > 35s, bail out gracefully
   useEffect(() => {
@@ -505,10 +507,22 @@ export function HomePage() {
       // useQuery (analysisResult) will pick up the result automatically via Convex reactive query
     } catch (err) {
       console.error("Photo analysis error:", err);
-      setError(quotaUserMessage(err, lang, t("photoError")));
+      if (!isAuthenticated && isUserQuotaError(err)) {
+        navigate("/signup");
+        setPhase("input");
+        return;
+      }
+      setError(
+        quotaUserMessage(
+          err,
+          lang,
+          t("photoError"),
+          `${t("pricing_limitReached")} ${t("pricing_upgradeToUnlock")}`,
+        ),
+      );
       setPhase("input");
     }
-  }, [photos, photoFile, generateUploadUrl, getStorageUrl, createAnalysis, triggerPhotoAnalysis, analyzePhotoDirectly, callerSession, lang, t]);
+  }, [photos, photoFile, generateUploadUrl, getStorageUrl, createAnalysis, triggerPhotoAnalysis, analyzePhotoDirectly, callerSession, lang, t, isAuthenticated, navigate]);
 
   // Confirm detected items and generate menus
   const handleConfirmAndGenerate = useCallback(async () => {
@@ -633,7 +647,19 @@ export function HomePage() {
         }).catch(() => {/* images stay as skeleton on error */});
       }
     } catch (err) {
-      setError(quotaUserMessage(err, lang, t("genericError")));
+      if (!isAuthenticated && isUserQuotaError(err)) {
+        navigate("/signup");
+        setPhase("plan");
+        return;
+      }
+      setError(
+        quotaUserMessage(
+          err,
+          lang,
+          t("genericError"),
+          `${t("pricing_limitReached")} ${t("pricing_upgradeToUnlock")}`,
+        ),
+      );
       setPhase("plan");
     }
   }, [detectedItems, ingredients, preferences, planMode, recipeTypes, dietaryConstraints, servingsCount, suggestMenus, isAuthenticated, isAuthLoading, navigate, saveHistory, photoPreview, fetchAndStoreMenuImages, t, lang, anonSession, callerSession]);
@@ -752,7 +778,19 @@ export function HomePage() {
         }).catch(() => {/* images stay as skeleton on error */});
       }
     } catch (err) {
-      setError(quotaUserMessage(err, lang, t("genericError")));
+      if (!isAuthenticated && isUserQuotaError(err)) {
+        navigate("/signup");
+        setPhase("plan");
+        return;
+      }
+      setError(
+        quotaUserMessage(
+          err,
+          lang,
+          t("genericError"),
+          `${t("pricing_limitReached")} ${t("pricing_upgradeToUnlock")}`,
+        ),
+      );
       setPhase("plan");
     }
   }, [
