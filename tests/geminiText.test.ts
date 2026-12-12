@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  GEMINI_TEXT_MAX_OUTPUT_TOKENS,
   GEMINI_TEXT_MODELS,
+  GEMINI_VISION_MODELS,
   callGeminiJson,
   callGeminiVision,
   geminiGenerateContentUrl,
@@ -20,7 +22,7 @@ function geminiTextPayload(text: string) {
 }
 
 describe("gemini text", () => {
-  test("uses flash then flash-lite and never puts the key in the URL", async () => {
+  test("uses flash-lite then flash and never puts the key in the URL", async () => {
     const seen: Array<{ url: string; key: string | null; body: unknown }> = [];
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = String(input);
@@ -31,9 +33,9 @@ describe("gemini text", () => {
         body: JSON.parse(String(init?.body)),
       });
       if (url.includes("gemini-2.5-flash-lite")) {
-        return jsonResponse(geminiTextPayload(JSON.stringify({ answer: "ok" })));
+        return jsonResponse({ error: { message: "locked" } }, 403);
       }
-      return jsonResponse({ error: { message: "locked" } }, 403);
+      return jsonResponse(geminiTextPayload(JSON.stringify({ answer: "ok" })));
     };
 
     const result = await callGeminiJson({
@@ -49,13 +51,23 @@ describe("gemini text", () => {
 
     assert.equal(result.answer, "ok");
     assert.equal(seen.length, 2);
-    assert.equal(seen[0].url, geminiGenerateContentUrl("gemini-2.5-flash"));
-    assert.equal(seen[1].url, geminiGenerateContentUrl("gemini-2.5-flash-lite"));
+    assert.equal(seen[0].url, geminiGenerateContentUrl("gemini-2.5-flash-lite"));
+    assert.equal(seen[1].url, geminiGenerateContentUrl("gemini-2.5-flash"));
+    assert.deepEqual(GEMINI_TEXT_MODELS, [
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash",
+    ]);
+    assert.deepEqual(GEMINI_VISION_MODELS, [
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+    ]);
     for (const call of seen) {
       assert.equal(call.url.includes("secret-key"), false);
       assert.equal(call.key, "secret-key");
       const generation = (call.body as { generationConfig: Record<string, unknown> }).generationConfig;
       assert.equal(generation.responseMimeType, "application/json");
+      assert.equal(generation.maxOutputTokens, GEMINI_TEXT_MAX_OUTPUT_TOKENS);
+      assert.deepEqual(generation.thinkingConfig, { thinkingBudget: 0 });
       assert.equal(
         (generation.responseSchema as { type: string }).type,
         "OBJECT",
@@ -109,5 +121,25 @@ describe("gemini text", () => {
     const parts = body?.contents[0]?.parts ?? [];
     assert.equal(parts[1]?.inline_data && (parts[1].inline_data as { data: string }).data, "aGVsbG8=");
     assert.equal(toGeminiResponseSchema({ type: "array", items: { type: "string" } }).type, "ARRAY");
+    const generation = (body as unknown as { generationConfig: { thinkingConfig: { thinkingBudget: number } } }).generationConfig;
+    assert.equal(generation.thinkingConfig.thinkingBudget, 0);
+  });
+
+  test("vision tries flash before flash-lite", async () => {
+    const seen: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      seen.push(String(input));
+      return jsonResponse(geminiTextPayload(JSON.stringify({ dishName: "riz" })));
+    };
+    await callGeminiVision({
+      prompt: "liste",
+      imageBase64: "aGVsbG8=",
+      mimeType: "image/jpeg",
+      schema: { type: "object", properties: { dishName: { type: "string" } } },
+      apiKey: "secret-key",
+      fetchImpl,
+    });
+    assert.equal(seen[0], geminiGenerateContentUrl("gemini-2.5-flash"));
+    assert.equal(seen.length, 1);
   });
 });

@@ -18,6 +18,7 @@ import {
   callGeminiVision,
   type JsonSchema,
 } from "./geminiText";
+import { parseDailyImageBudget } from "./imageBudget";
 import type { UsageKind } from "./quotaPolicy";
 import {
   assertBoundedText,
@@ -26,6 +27,8 @@ import {
   isConvexStorageUrl,
   isProviderFailureMessage,
   isUserQuotaMessage,
+  MAX_DISH_NAME_CHARS,
+  MAX_IMAGE_PROMPT_CHARS,
   MAX_SEARCH_CHARS,
   MAX_STORAGE_ID_CHARS,
   PROVIDER_OUTAGE_ERROR,
@@ -185,7 +188,7 @@ function makeRecipeSchema(prefix: string) {
     },
     [`${prefix}_description`]: {
       type: "string",
-      description: "Description courte et alléchante (2-3 phrases)",
+      description: "Une phrase courte et alléchante",
     },
     [`${prefix}_time`]: {
       type: "string",
@@ -208,11 +211,6 @@ function makeRecipeSchema(prefix: string) {
       type: "array",
       items: { type: "string" },
       description: "Étapes de préparation",
-    },
-    [`${prefix}_imagePrompt`]: {
-      type: "string",
-      description:
-        "English food-photo prompt. MUST name the real carb/protein of THIS recipe (e.g. cooked rice grains if rice, pasta shapes if pasta). List the visible ingredients. FORBID wrong starches (no pasta if recipe is rice). Plate: large wide-rimmed white porcelain plate, entire plate visible, wide shot, 45° elevated, never close-up, never small bowl.",
     },
     [`${prefix}_extras`]: {
       type: "array",
@@ -514,7 +512,7 @@ function makeWeeklySchema(slots: string[]) {
     };
     props[`${p}_description`] = {
       type: "string",
-      description: "Description courte (1-2 phrases)",
+      description: "Une phrase courte",
     };
     props[`${p}_time`] = {
       type: "string",
@@ -537,11 +535,6 @@ function makeWeeklySchema(slots: string[]) {
       type: "array",
       items: { type: "string" },
       description: "Étapes de préparation",
-    };
-    props[`${p}_imagePrompt`] = {
-      type: "string",
-      description:
-        "English food-photo prompt naming the REAL ingredients of this meal (rice if rice, pasta if pasta — never swap). Large wide-rimmed white porcelain plate, entire plate visible, wide shot, never close-up.",
     };
     props[`${p}_calories`] = {
       type: "integer",
@@ -709,7 +702,7 @@ export const suggestMenus = action({
     if (planMode === "single") {
       // ── If user has a specific request ("envie particulière"), generate ONLY that one recipe ──
       if (preferences && preferences.trim().length > 0) {
-        const prompt = `Tu es un chef cuisinier. Propose UNE SEULE recette en utilisant STRICTEMENT les ingrédients fournis, en respectant l'envie spécifique de l'utilisateur.\n\nRÈGLES ABSOLUES SUR LES INGRÉDIENTS :\n- Utilise UNIQUEMENT les ingrédients listés par l'utilisateur + sel, poivre et eau (considérés toujours disponibles).\n- N'ajoute AUCUN autre ingrédient non mentionné.\n- Si la liste est limitée, adapte la recette : fais simple mais bon.\n- La recette doit coller le plus possible à l'envie exprimée.\n\nFournis pour recipe1 : name, type, description, time, difficulty, servings, ingredients, steps, imagePrompt, extras, calories\n\nRÈGLE PHOTO (imagePrompt) : en anglais. Doit lister les vrais ingrédients du plat (ex: cooked rice grains si riz — JAMAIS de pasta/noodles à la place). Interdiction de substituer la féculente ou la protéine principale. Grande assiette creuse porcelaine blanche large rebord, assiette entière visible, plan large 45°, jamais gros plan / petit bol.`;
+        const prompt = `Tu es un chef cuisinier. Propose UNE SEULE recette en utilisant STRICTEMENT les ingrédients fournis, en respectant l'envie spécifique de l'utilisateur.\n\nRÈGLES ABSOLUES SUR LES INGRÉDIENTS :\n- Utilise UNIQUEMENT les ingrédients listés par l'utilisateur + sel, poivre et eau (considérés toujours disponibles).\n- N'ajoute AUCUN autre ingrédient non mentionné.\n- Si la liste est limitée, adapte la recette : fais simple mais bon.\n- La recette doit coller le plus possible à l'envie exprimée.\n\nFournis pour recipe1 : name, type, description, time, difficulty, servings, ingredients, steps, extras, calories. Description : une phrase.`;
 
         const outputSchema = {
           type: "object" as const,
@@ -816,7 +809,7 @@ export const suggestMenus = action({
       const recipeCount = recipeEntries.length;
       const recipeKeys = recipeEntries.map(r => r.key).join(", ");
 
-      const prompt = `Tu es un chef cuisinier. Propose exactement ${recipeCount} recette${recipeCount > 1 ? "s" : ""} en utilisant STRICTEMENT les ingrédients fournis par l'utilisateur.\n\nRÈGLE SUR LES TYPES — OBLIGATOIRE :\n${typeRules}\n\nRÈGLES SUR LES RECETTES :\n- Propose des recettes CLASSIQUES et TRADITIONNELLES en priorité (plats familiaux du quotidien, cuisine française ou internationale bien connue). Évite les recettes trop originales ou exotiques sauf si l'utilisateur le demande.\n- Chaque recette doit avoir un nom reconnaissable (Poulet rôti, Pâtes carbonara, Salade niçoise…).\n\nRÈGLES ABSOLUES SUR LES INGRÉDIENTS :\n- Utilise UNIQUEMENT les ingrédients listés par l'utilisateur + sel, poivre et eau (considérés toujours disponibles).\n- N'ajoute AUCUN autre ingrédient non mentionné.\n- Dans "ingredients", liste UNIQUEMENT des ingrédients qui viennent de la liste fournie (+ sel/poivre/eau).\n- Si la liste est limitée, adapte les recettes : fais simple mais bon.\n\nPour chaque recette (${recipeKeys}), fournis :\n- name, type, description, time, difficulty, servings, ingredients, steps, imagePrompt, extras, calories\n\nRÈGLE PHOTO (imagePrompt) : en anglais. Doit lister les vrais ingrédients du plat (ex: cooked rice grains si riz — JAMAIS de pasta/noodles à la place). Interdiction de substituer la féculente ou la protéine principale. Grande assiette creuse porcelaine blanche large rebord, assiette entière visible, plan large 45°, jamais gros plan / petit bol.`;
+      const prompt = `Tu es un chef cuisinier. Propose exactement ${recipeCount} recette${recipeCount > 1 ? "s" : ""} en utilisant STRICTEMENT les ingrédients fournis par l'utilisateur.\n\nRÈGLE SUR LES TYPES — OBLIGATOIRE :\n${typeRules}\n\nRÈGLES SUR LES RECETTES :\n- Propose des recettes CLASSIQUES et TRADITIONNELLES en priorité (plats familiaux du quotidien, cuisine française ou internationale bien connue). Évite les recettes trop originales ou exotiques sauf si l'utilisateur le demande.\n- Chaque recette doit avoir un nom reconnaissable (Poulet rôti, Pâtes carbonara, Salade niçoise…).\n\nRÈGLES ABSOLUES SUR LES INGRÉDIENTS :\n- Utilise UNIQUEMENT les ingrédients listés par l'utilisateur + sel, poivre et eau (considérés toujours disponibles).\n- N'ajoute AUCUN autre ingrédient non mentionné.\n- Dans "ingredients", liste UNIQUEMENT des ingrédients qui viennent de la liste fournie (+ sel/poivre/eau).\n- Si la liste est limitée, adapte les recettes : fais simple mais bon.\n\nPour chaque recette (${recipeKeys}), fournis :\n- name, type, description (une phrase), time, difficulty, servings, ingredients, steps, extras, calories`;
 
       const outputSchema = {
         type: "object" as const,
@@ -968,7 +961,6 @@ Pour chaque créneau (ex: slot_lun_soir), fournis :
 - servings : nombre de portions (entier)
 - ingredients : liste des ingrédients avec quantités
 - steps : étapes de préparation claires
-- imagePrompt : en anglais, noms des VRAIS ingrédients (cooked rice grains si riz — JAMAIS pasta/noodles). Interdiction de substituer féculente/protéine. Grande assiette creuse porcelaine blanche large rebord, plan large 45°, jamais gros plan / petit bol
 - calories : estimation réaliste des calories par portion (kcal)`;
 
     const outputSchema = {
@@ -1289,51 +1281,112 @@ export const fetchAndStoreMenuImages = action({
       });
     }
 
-    // Create pending jobs only for uncached dishes. Quota applies to generation,
-    // not to a full cache hit.
+    // Uncached dishes stay null. The client asks for one photo at a time
+    // (the first card, then whichever recipe the user opens) via ensureDishImage.
+    // A suggestion no longer spends 2–21 Gemini images up front.
     if (jobsToGenerate.length > 0) {
-      let quotaBlocked = false;
-      let quotaKeys: string[] | undefined;
-      try {
-        const charged = await gate(ctx, anonSession, "imageBatches");
-        quotaKeys = charged.quotaKeys;
-      } catch (error) {
-        if (!isQuotaFailure(error)) throw error;
-        quotaBlocked = true;
-      }
-
-      if (quotaBlocked) {
-        await ctx.runMutation(internal.pendingImages.createCachedBatch, {
-          sessionId: sid,
-          jobs: jobsToGenerate.map(job => ({
-            index: job.index,
-            dishName: job.dishName,
-            imagePrompt: job.imagePrompt,
-            cachedUrl: DISH_IMAGE_PLACEHOLDER,
-          })),
-        });
-        for (const job of jobsToGenerate)
-          cachedUrls[job.index] = DISH_IMAGE_PLACEHOLDER;
-      } else {
-        await ctx.runMutation(internal.pendingImages.createPendingBatch, {
-          sessionId: sid,
-          jobs: jobsToGenerate,
-          quotaKeys,
-        });
-
-        try {
-          await ctx.scheduler.runAfter(
-            0,
-            internal.viktorTools.processPendingImages,
-            {},
-          );
-        } catch (error) {
-          console.error("[images] failed to schedule image jobs:", error);
-        }
-      }
+      console.log(
+        `[images] ${jobsToGenerate.length} photo(s) deferred, ${prefilledJobs.length} from cache`,
+      );
     }
 
     return { sessionId: sid, urls: cachedUrls };
+  },
+});
+
+/**
+ * One paid dish photo, only when the client actually needs it.
+ * Cache and the daily budget are checked before any Gemini call.
+ * A miss returns the placeholder; the recipe is never blocked on a photo.
+ */
+export const ensureDishImage = action({
+  args: {
+    dishName: v.string(),
+    imagePrompt: v.string(),
+    anonSession: v.optional(v.string()),
+  },
+  returns: v.object({
+    imageUrl: v.string(),
+    source: v.union(
+      v.literal("cache"),
+      v.literal("generated"),
+      v.literal("placeholder"),
+    ),
+  }),
+  handler: async (
+    ctx,
+    { dishName, imagePrompt, anonSession },
+  ): Promise<{
+    imageUrl: string;
+    source: "cache" | "generated" | "placeholder";
+  }> => {
+    assertBoundedText(dishName, MAX_DISH_NAME_CHARS, "Nom de plat");
+    assertBoundedText(imagePrompt, MAX_IMAGE_PROMPT_CHARS, "Prompt image");
+    const userId = await getAuthUserId(ctx);
+    await ctx.runQuery(internal.aiAccess.assertCaller, { userId, anonSession });
+
+    const cached: string | null = await ctx.runQuery(
+      api.dishImages.getCachedImage,
+      { dishName },
+    );
+    if (cached) return { imageUrl: cached, source: "cache" as const };
+
+    const placeholder = {
+      imageUrl: DISH_IMAGE_PLACEHOLDER,
+      source: "placeholder" as const,
+    };
+    const budget = parseDailyImageBudget(process.env.GEMINI_DAILY_IMAGE_BUDGET);
+    const reserved = await ctx.runMutation(
+      internal.dishImages.reserveImageSlot,
+      { budget },
+    );
+    if (!reserved.allowed) return placeholder;
+
+    try {
+      await gate(ctx, anonSession, "imageBatches");
+    } catch (error) {
+      await ctx.runMutation(internal.dishImages.releaseImageSlot, {});
+      if (!isQuotaFailure(error)) throw error;
+      return placeholder;
+    }
+
+    const prompt =
+      imagePrompt.trim().length > 40
+        ? imagePrompt.trim()
+        : buildStrictFoodImagePrompt(dishName, [], imagePrompt);
+    let outcome: Awaited<ReturnType<typeof generateGeminiImage>>;
+    try {
+      outcome = await generateGeminiImage(prompt, process.env);
+    } catch (error) {
+      outcome = { ok: false, providerFailure: true };
+      console.error("[images] ensureDishImage:", error);
+    }
+
+    if (!outcome.ok) {
+      await ctx.runMutation(internal.dishImages.releaseImageSlot, {});
+      if (outcome.providerFailure) {
+        await refundProviderAttempt(
+          ctx,
+          anonSession,
+          "imageBatches",
+          new Error("HTTP 503"),
+        );
+      }
+      return placeholder;
+    }
+
+    const stored = await storeDishImage(ctx, outcome.bytes, outcome.mimeType);
+    if (!stored) {
+      // The image was generated (and billed). Keep the daily slot.
+      return placeholder;
+    }
+    await ctx.runMutation(internal.dishImages.storeCachedImage, {
+      dishName,
+      imageUrl: stored.imageUrl,
+      imagePrompt: prompt,
+      storageId: stored.storageId,
+    });
+    return { imageUrl: stored.imageUrl, source: "generated" as const };
   },
 });
 
@@ -1391,11 +1444,12 @@ INSTRUCTIONS :
 - Écris les étapes de préparation détaillées
 - Sois précis et pratique
 - Réponds en français
+- description : une phrase
 
 Réponds UNIQUEMENT avec un objet JSON valide (pas de markdown, pas de texte autour) :
 {
   "dishName": "Nom exact du plat",
-  "description": "Courte description appétissante (1-2 phrases)",
+  "description": "Une phrase appétissante",
   "servings": 4,
   "prepTime": 15,
   "cookTime": 30,
@@ -1407,8 +1461,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (pas de markdown, pas de texte aut
     "Étape 1...",
     "Étape 2..."
   ],
-  "tips": "Conseil du chef (optionnel)",
-  "imagePrompt": "Professional food photography of [dish name], entire plate fully visible, wide shot, large white porcelain plate, fine dining, soft natural lighting"
+  "tips": "Conseil du chef (optionnel)"
 }
 
 Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc.), retourne :
@@ -1440,7 +1493,6 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
             },
             steps: { type: "array", items: { type: "string" } },
             tips: { type: "string" },
-            imagePrompt: { type: "string" },
             error: { type: "string" },
           },
         },
@@ -1483,9 +1535,13 @@ Si tu ne peux pas identifier un plat cuisiné (image floue, non-alimentaire, etc
           ? (parsed.steps as string[]).map(String)
           : [],
         tips: String(parsed.tips ?? ""),
-        imagePrompt: String(
-          parsed.imagePrompt ??
-            `Professional food photography of ${parsed.dishName}, entire plate fully visible, wide shot, large white porcelain plate, fine dining`,
+        imagePrompt: buildStrictFoodImagePrompt(
+          String(parsed.dishName ?? "Plat"),
+          Array.isArray(parsed.ingredients)
+            ? (parsed.ingredients as Array<{ name?: string }>).map(item =>
+                String(item?.name ?? ""),
+              )
+            : [],
         ),
       };
     } catch (e) {
@@ -1561,8 +1617,8 @@ FORMAT DE RÉPONSE — OBLIGATOIRE :
 // ──────────────────────────────────────────────────────────────────────────────
 // Image generation queue — Gemini images stored in Convex
 //
-// processPendingImages  — internalAction, scheduled after fetchAndStoreMenuImages
-// retryPendingImages    — public action (manual unblock / curl)
+// processPendingImages  — internalAction, drains jobs already queued (legacy)
+// retryPendingImages    — internal, does not call Gemini (no automatic retries)
 // ──────────────────────────────────────────────────────────────────────────────
 async function processPendingImageJobs(ctx: ActionCtx): Promise<{
   processed: number;
@@ -1600,13 +1656,39 @@ async function processPendingImageJobs(ctx: ActionCtx): Promise<{
     return buildStrictFoodImagePrompt(dishName || "plated meal", [], base);
   };
 
+  const budget = parseDailyImageBudget(process.env.GEMINI_DAILY_IMAGE_BUDGET);
+
   for (const job of jobs) {
     let providerFailure = false;
+    let reserved = false;
     try {
       await ctx.runMutation(internal.pendingImages.updateImageJob, {
         id: job._id as never,
         status: "processing",
       });
+
+      const slot = await ctx.runMutation(internal.dishImages.reserveImageSlot, {
+        budget,
+      });
+      if (!slot.allowed) {
+        await ctx.runMutation(internal.pendingImages.updateImageJob, {
+          id: job._id as never,
+          status: "done",
+          imageUrl: DISH_IMAGE_PLACEHOLDER,
+          providerFailure: false,
+        });
+        failed++;
+        details.push(`budget ${job.dishName}`);
+        if (job.sessionId) {
+          await ctx
+            .runMutation(internal.pendingImages.settleImageBatchQuota, {
+              sessionId: job.sessionId,
+            })
+            .catch(() => {});
+        }
+        continue;
+      }
+      reserved = true;
 
       const outcome = await generateGeminiImage(
         buildPrompt(job.dishName, job.imagePrompt),
@@ -1616,6 +1698,10 @@ async function processPendingImageJobs(ctx: ActionCtx): Promise<{
         ? await storeDishImage(ctx, outcome.bytes, outcome.mimeType)
         : null;
       if (!outcome.ok) providerFailure = outcome.providerFailure;
+      if (reserved && !stored) {
+        await ctx.runMutation(internal.dishImages.releaseImageSlot, {});
+        reserved = false;
+      }
 
       if (stored) {
         await ctx.runMutation(internal.pendingImages.updateImageJob, {
@@ -1645,6 +1731,12 @@ async function processPendingImageJobs(ctx: ActionCtx): Promise<{
     } catch (e) {
       failed++;
       providerFailure = isProviderFailureMessage(errorText(e));
+      if (reserved) {
+        await ctx
+          .runMutation(internal.dishImages.releaseImageSlot, {})
+          .catch(() => {});
+        reserved = false;
+      }
       details.push(`placeholder ${job.dishName}: ${e}`);
       await ctx
         .runMutation(internal.pendingImages.updateImageJob, {
@@ -1702,7 +1794,12 @@ export const retryPendingImages = internalAction({
     failed: v.number(),
     details: v.array(v.string()),
   }),
-  handler: async ctx => processPendingImageJobs(ctx),
+  handler: async () => ({
+    processed: 0,
+    succeeded: 0,
+    failed: 0,
+    details: ["retries disabled"],
+  }),
 });
 
 // ──────────────────────────────────────────────────────────────────────────────

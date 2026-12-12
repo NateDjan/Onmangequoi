@@ -8,7 +8,6 @@ import {
   isAllowedAiOrigin,
   isConvexStorageUrl,
   isOverLimit,
-  requireFalKey,
 } from "../convex/quotaPolicy.ts";
 import {
   hmacSha256Hex,
@@ -54,9 +53,7 @@ describe("quota", () => {
     assert.equal(isAllowedAiOrigin("https://evil.example"), false);
   });
 
-  test("fal key is env-only", () => {
-    assert.equal(requireFalKey({ FAL_KEY: "  abc  " }), "abc");
-    assert.throws(() => requireFalKey({}), /FAL_KEY manquant/);
+  test("quota error stays distinct from a provider outage", () => {
     assert.equal(QUOTA_ERROR.includes("429"), true);
   });
 });

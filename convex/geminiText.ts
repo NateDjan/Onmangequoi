@@ -1,15 +1,28 @@
 /**
  * Text and vision calls for the Gemini API (Google AI Studio).
- * Primary model gemini-2.5-flash, fallback gemini-2.5-flash-lite.
+ * Recipes use gemini-2.5-flash-lite first (thinking off by default, ~6× cheaper
+ * output than Flash). Flash is the fallback when lite returns nothing usable.
+ * Vision stays on Flash first: receipt and fridge photos need the stronger model.
+ * Thinking is forced off on both so a Flash fallback cannot spend a hidden
+ * thinking budget (Flash thinks by default, billed as output).
  * The API key is sent only in the x-goog-api-key header.
  * https://ai.google.dev/gemini-api/docs/text-generation
  * https://ai.google.dev/gemini-api/docs/pricing
  */
 
 export const GEMINI_TEXT_MODELS = [
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+] as const;
+
+/** Receipt and fridge photos stay on the stronger model, with lite as fallback. */
+export const GEMINI_VISION_MODELS = [
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
 ] as const;
+
+/** Hard stop so a weekly plan cannot run away to the 65k output ceiling. */
+export const GEMINI_TEXT_MAX_OUTPUT_TOKENS = 16_384;
 
 export type JsonSchema = {
   type?: string;
@@ -134,6 +147,8 @@ export async function callGeminiJson(args: {
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: toGeminiResponseSchema(args.schema),
+      maxOutputTokens: GEMINI_TEXT_MAX_OUTPUT_TOKENS,
+      thinkingConfig: { thinkingBudget: 0 },
     },
   };
 
@@ -183,7 +198,7 @@ export async function callGeminiVision(args: {
   timeoutMs?: number;
 }): Promise<unknown> {
   const fetchImpl = args.fetchImpl ?? fetch;
-  const models = args.models ?? GEMINI_TEXT_MODELS;
+  const models = args.models ?? GEMINI_VISION_MODELS;
   const timeoutMs = args.timeoutMs ?? 25_000;
   const body = {
     contents: [
@@ -198,6 +213,8 @@ export async function callGeminiVision(args: {
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: toGeminiResponseSchema(args.schema),
+      maxOutputTokens: GEMINI_TEXT_MAX_OUTPUT_TOKENS,
+      thinkingConfig: { thinkingBudget: 0 },
     },
   };
 

@@ -127,7 +127,9 @@ export function HomePage() {
   const [_phaseHistory, setPhaseHistory] = useState<Phase[]>([]);
   const [menus, setMenus] = useState<Menu[]>([]);
   const [menuImages, setMenuImages] = useState<Record<number, string>>({});
+  const [imageBusy, setImageBusy] = useState<Record<number, boolean>>({});
   const [imageSessionId, setImageSessionId] = useState<string | null>(null);
+  const imageRequestRef = useRef<Set<number>>(new Set());
   const [expandedMenu, setExpandedMenu] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMsgIndex, setLoadingMsgIndex] = useState(0);
@@ -178,6 +180,7 @@ export function HomePage() {
   const triggerPhotoAnalysis = useAction(api.viktorTools.triggerPhotoAnalysis);
   const analyzePhotoDirectly = useAction(api.viktorTools.analyzePhotoDirectly);
   const fetchAndStoreMenuImages = useAction(api.viktorTools.fetchAndStoreMenuImages);
+  const ensureDishImage = useAction(api.viktorTools.ensureDishImage);
   const createAnalysis = useMutation(api.photoAnalysis.createAnalysis);
   const [analysisId, setAnalysisId] = useState<Id<"photoAnalysis"> | null>(null);
   const [anonSession, setAnonSession] = useState<string | undefined>();
@@ -192,6 +195,62 @@ export function HomePage() {
     setAnonSession(token);
     return token;
   }, [isAuthenticated]);
+
+  // One Gemini photo at a time. Cache hits are free; everything else waits
+  // until this card is the first result or the user opens the recipe.
+  const requestDishImage = useCallback(
+    async (index: number, menu: Menu, session: string | undefined) => {
+      if (imageRequestRef.current.has(index)) return;
+      imageRequestRef.current.add(index);
+      setImageBusy((prev) => ({ ...prev, [index]: true }));
+      try {
+        const token =
+          session ?? (isAuthenticated ? undefined : await ensureAnonSession());
+        const res = await ensureDishImage({
+          dishName: menu.name,
+          imagePrompt: menu.imagePrompt,
+          anonSession: token,
+        });
+        if (res.imageUrl) {
+          setMenuImages((prev) =>
+            prev[index] ? prev : { ...prev, [index]: res.imageUrl },
+          );
+        }
+      } catch {
+        imageRequestRef.current.delete(index);
+      } finally {
+        setImageBusy((prev) => ({ ...prev, [index]: false }));
+      }
+    },
+    [ensureDishImage, isAuthenticated],
+  );
+
+  const fillMenuPhotos = useCallback(
+    async (nextMenus: Menu[], session: string | undefined) => {
+      imageRequestRef.current = new Set();
+      setImageBusy({});
+      setMenuImages({});
+      try {
+        const res = await fetchAndStoreMenuImages({
+          imagePrompts: nextMenus.map((m) => m.imagePrompt),
+          dishNames: nextMenus.map((m) => m.name),
+          anonSession: session,
+        });
+        setImageSessionId(res.sessionId);
+        const filled: Record<number, string> = {};
+        res.urls.forEach((url, i) => {
+          if (url) filled[i] = url;
+        });
+        if (Object.keys(filled).length > 0) setMenuImages(filled);
+        if (!filled[0] && nextMenus[0]) {
+          await requestDishImage(0, nextMenus[0], session);
+        }
+      } catch {
+        // The recipes stay on screen. Opening a card can still ask for its photo.
+      }
+    },
+    [fetchAndStoreMenuImages, requestDishImage],
+  );
 
   // Subscribe to async image generation results (Convex reactive)
   const sessionImages = useQuery(
@@ -499,7 +558,7 @@ export function HomePage() {
       const id = await createAnalysis({ storageId, imageUrl, anonSession: session });
       setAnalysisId(id);
 
-      // 4. Analyze directly via fal.ai Gemini vision — no agent startup, ~3s
+      // 4. Analyze directly with Gemini vision — no agent startup, ~3s
       analyzePhotoDirectly({ analysisId: id, imageUrl, anonSession: session }).catch(() => {
         // Fallback to cron agent if direct call fails
         triggerPhotoAnalysis({});
@@ -635,16 +694,8 @@ export function HomePage() {
         }
       }
 
-      // Kick off async image generation — images arrive via Convex reactive subscription
       if (result.menus.length > 0) {
-        setMenuImages({}); // clear any old images
-        fetchAndStoreMenuImages({
-          imagePrompts: result.menus.map((m) => m.imagePrompt),
-          dishNames: result.menus.map((m) => m.name),
-          anonSession: session,
-        }).then((res) => {
-          setImageSessionId(res.sessionId);
-        }).catch(() => {/* images stay as skeleton on error */});
+        void fillMenuPhotos(result.menus as Menu[], session);
       }
     } catch (err) {
       if (!isAuthenticated && isUserQuotaError(err)) {
@@ -662,7 +713,7 @@ export function HomePage() {
       );
       setPhase("plan");
     }
-  }, [detectedItems, ingredients, preferences, planMode, recipeTypes, dietaryConstraints, servingsCount, suggestMenus, isAuthenticated, isAuthLoading, navigate, saveHistory, photoPreview, fetchAndStoreMenuImages, t, lang, anonSession, callerSession]);
+  }, [detectedItems, ingredients, preferences, planMode, recipeTypes, dietaryConstraints, servingsCount, suggestMenus, isAuthenticated, isAuthLoading, navigate, saveHistory, photoPreview, fillMenuPhotos, t, lang, anonSession, callerSession]);
 
   // Submit (text-only, no photo)
   const handleSubmit = useCallback(async () => {
@@ -766,16 +817,8 @@ export function HomePage() {
         }
       }
 
-      // Kick off async image generation — images arrive via Convex reactive subscription
       if (result.menus.length > 0) {
-        setMenuImages({}); // clear any old images
-        fetchAndStoreMenuImages({
-          imagePrompts: result.menus.map((m) => m.imagePrompt),
-          dishNames: result.menus.map((m) => m.name),
-          anonSession: session,
-        }).then((res) => {
-          setImageSessionId(res.sessionId);
-        }).catch(() => {/* images stay as skeleton on error */});
+        void fillMenuPhotos(result.menus as Menu[], session);
       }
     } catch (err) {
       if (!isAuthenticated && isUserQuotaError(err)) {
@@ -805,7 +848,7 @@ export function HomePage() {
     isAuthLoading,
     navigate,
     saveHistory,
-    fetchAndStoreMenuImages,
+    fillMenuPhotos,
     t,
     lang,
     anonSession,
@@ -818,6 +861,8 @@ export function HomePage() {
     setPhaseHistory([]);
     setMenus([]);
     setMenuImages({});
+    setImageBusy({});
+    imageRequestRef.current = new Set();
     setIngredients("");
     setPreferences("");
     setPlanMode("single");
@@ -1054,7 +1099,14 @@ export function HomePage() {
           isAuthenticated={isAuthenticated}
           historySaved={historySaved}
           planMode={planMode}
-          onToggleExpand={setExpandedMenu}
+          onToggleExpand={(index) => {
+            setExpandedMenu(index);
+            if (index === null || menuImages[index]) return;
+            const menu = menus[index];
+            if (!menu) return;
+            void requestDishImage(index, menu, isAuthenticated ? undefined : anonSession);
+          }}
+          imageBusy={imageBusy}
           onRestart={handleRestart}
           onNavigateSignup={() => navigate("/signup")}
           onNavigateHistory={() => navigate("/history")}

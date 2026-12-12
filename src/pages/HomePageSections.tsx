@@ -628,6 +628,7 @@ export function ResultsSection({
   onNavigateSignup,
   onNavigateHistory,
   onImageLoaded,
+  imageBusy,
 }: {
   menus: Menu[];
   menuImages: Record<number, string>;
@@ -640,6 +641,7 @@ export function ResultsSection({
   onNavigateSignup: () => void;
   onNavigateHistory: () => void;
   onImageLoaded: (index: number) => void;
+  imageBusy?: Record<number, boolean>;
 }) {
   const { lang } = useLanguage();
   const { SLOT_DAY_LABEL: SLOT_DAY_LABEL_T, SLOT_MEAL_LABEL: SLOT_MEAL_LABEL_T } = useTranslatedConfig();
@@ -759,6 +761,7 @@ export function ResultsSection({
                       menu={menu}
                       index={index}
                       imageUrl={menuImages[index]}
+                      imageBusy={!!imageBusy?.[index]}
                       isExpanded={expandedMenu === index}
                       onToggle={() => onToggleExpand(expandedMenu === index ? null : index)}
                       onImageLoaded={() => onImageLoaded(index)}
@@ -775,6 +778,7 @@ export function ResultsSection({
               menu={menu}
               index={index}
               imageUrl={menuImages[index]}
+              imageBusy={!!imageBusy?.[index]}
               isExpanded={expandedMenu === index}
               onToggle={() =>
                 onToggleExpand(expandedMenu === index ? null : index)
@@ -818,6 +822,7 @@ export function MenuCard({
   menu,
   index,
   imageUrl,
+  imageBusy,
   isExpanded,
   onToggle,
   onImageLoaded,
@@ -825,6 +830,7 @@ export function MenuCard({
   menu: Menu;
   index: number;
   imageUrl?: string;
+  imageBusy?: boolean;
   isExpanded: boolean;
   onToggle: () => void;
   onImageLoaded?: () => void;
@@ -945,21 +951,29 @@ export function MenuCard({
         )}
         {(!imgSrc || !imgLoaded || imgError) && (
           <div className="w-full h-full flex flex-col items-center justify-center gap-2">
-            <div className="text-3xl animate-pulse">
+            <div className={`text-3xl ${imageBusy ? "animate-pulse" : ""}`}>
               {["🥗", "💪", "🍫"][index % 3]}
             </div>
-            <p className="text-xs text-muted-foreground font-medium">
-              {lang === "fr" ? "📸 Génération de la photo…" : "📸 Generating photo…"}
+            <p className="text-xs text-muted-foreground font-medium px-4 text-center">
+              {imageBusy
+                ? lang === "fr"
+                  ? "📸 Génération de la photo…"
+                  : "📸 Generating photo…"
+                : lang === "fr"
+                  ? "Ouvre la recette pour la photo"
+                  : "Open the recipe for the photo"}
             </p>
-            <div className="flex gap-1">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="size-1.5 rounded-full bg-primary/40 animate-pulse"
-                  style={{ animationDelay: `${i * 0.3}s` }}
-                />
-              ))}
-            </div>
+            {imageBusy && (
+              <div className="flex gap-1">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="size-1.5 rounded-full bg-primary/40 animate-pulse"
+                    style={{ animationDelay: `${i * 0.3}s` }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
         {/* Type badge overlaid on image */}

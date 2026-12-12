@@ -57,8 +57,18 @@ const schema = defineSchema({
     imageUrl: v.string(), // Stable app URL, or a legacy third-party URL
     storageId: v.optional(v.string()), // Convex storage id when we generated the file
     imagePrompt: v.string(), // Prompt used to generate
+    // Near-duplicate key (method and seasoning words removed). Optional on old rows.
+    familyKey: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_dish_name", ["dishName"]),
+  })
+    .index("by_dish_name", ["dishName"])
+    .index("by_family", ["familyKey"]),
+
+  // Successful reservations of a paid dish photo, one row per UTC day.
+  geminiImageSpend: defineTable({
+    date: v.string(), // YYYY-MM-DD UTC
+    imageCount: v.number(),
+  }).index("by_date", ["date"]),
 
   // Async image generation jobs — processed by Viktor image-generation cron
   pendingImages: defineTable({
@@ -128,7 +138,7 @@ const schema = defineSchema({
 
   // Daily hero image — the food photo shown on the homepage, refreshed every day
   heroImage: defineTable({
-    imageUrl: v.string(), // fal.ai generated image URL
+    imageUrl: v.string(), // Daily homepage photo URL
     imagePrompt: v.string(), // Prompt used to generate
     pillar: v.string(), // "leger" | "gourmand" | "dessert" | "sport" | "exotique" | "comfort"
     dishName: v.string(), // e.g. "Bol Buddha saumon avocat"
