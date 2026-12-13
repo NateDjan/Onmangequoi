@@ -9,7 +9,8 @@ const cardVariants = cva(
     variants: {
       variant: {
         default: "",
-        elevated: "shadow-lg border-0 bg-gradient-to-br from-card to-muted/30",
+        elevated:
+          "shadow-warm border border-border/80 bg-card rounded-[1.6rem]",
         interactive:
           "transition-all hover:shadow-lg hover:border-foreground/10",
         ghost: "border-0 shadow-none bg-transparent",
@@ -110,11 +111,11 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
 
 export {
   Card,
-  CardHeader,
-  CardFooter,
-  CardTitle,
   CardAction,
-  CardDescription,
   CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
   cardVariants,
 };

@@ -5,7 +5,6 @@
 // They are imported via React.lazy() in HomePage.tsx.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import React, { useState } from "react";
 import {
   Bookmark,
   Check,
@@ -25,15 +24,17 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import React, { useState } from "react";
+import { AiStatusCard } from "@/components/AiStatusCard";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTranslatedConfig } from "@/hooks/useTranslatedConfig";
 import { trackCtaClick } from "@/lib/analytics";
 import type {
-  Menu,
   DetectedItem,
-  PlanMode,
   DietaryConstraintKey,
+  Menu,
+  PlanMode,
 } from "./HomePageTypes";
 
 // ─── Anonymous Usage Helpers ─────────────────────────
@@ -70,7 +71,10 @@ const CATEGORY_EMOJI: Record<string, string> = {
 
 async function fetchWikipediaThumbnail(name: string): Promise<string | null> {
   const simplified = name
-    .replace(/\s+(cocktail|grappe|charnues?|côtelées?\s+noires?|blancs?\s+en\s+botte|rouges?|verts?|jaunes?|fraîches?|frais|en\s+botte|iceberg)\b/gi, "")
+    .replace(
+      /\s+(cocktail|grappe|charnues?|côtelées?\s+noires?|blancs?\s+en\s+botte|rouges?|verts?|jaunes?|fraîches?|frais|en\s+botte|iceberg)\b/gi,
+      "",
+    )
     .trim();
   const candidates = [simplified, name].filter(Boolean);
   for (const term of candidates) {
@@ -90,20 +94,31 @@ async function fetchWikipediaThumbnail(name: string): Promise<string | null> {
   return null;
 }
 
-function IngredientThumbnail({ name, fallbackEmoji }: { name: string; fallbackEmoji: string }) {
+function IngredientThumbnail({
+  name,
+  fallbackEmoji,
+}: {
+  name: string;
+  fallbackEmoji: string;
+}) {
   const [src, setSrc] = useState<string | null>(() => {
-    const cached = localStorage.getItem(`ing_thumb_v2_${name.toLowerCase().trim()}`);
+    const cached = localStorage.getItem(
+      `ing_thumb_v2_${name.toLowerCase().trim()}`,
+    );
     if (cached && cached !== "failed") return cached;
     return null;
   });
   const [failed, setFailed] = useState(() => {
-    return localStorage.getItem(`ing_thumb_v2_${name.toLowerCase().trim()}`) === "failed";
+    return (
+      localStorage.getItem(`ing_thumb_v2_${name.toLowerCase().trim()}`) ===
+      "failed"
+    );
   });
 
   React.useEffect(() => {
     if (src || failed) return;
     const cacheKey = `ing_thumb_v2_${name.toLowerCase().trim()}`;
-    fetchWikipediaThumbnail(name).then((url) => {
+    fetchWikipediaThumbnail(name).then(url => {
       if (url) {
         localStorage.setItem(cacheKey, url);
         setSrc(url);
@@ -135,11 +150,46 @@ function IngredientThumbnail({ name, fallbackEmoji }: { name: string; fallbackEm
 
 // ─── Plan Section (choose when + craving) ────────────
 
-const PLAN_OPTIONS: { mode: PlanMode; emoji: string; labelFr: string; labelEn: string; descFr: string; descEn: string }[] = [
-  { mode: "single", emoji: "🍽️", labelFr: "Ce soir", labelEn: "Tonight", descFr: "Un seul repas pour maintenant", descEn: "One meal for right now" },
-  { mode: "evening", emoji: "🌙", labelFr: "Tous les soirs", labelEn: "All evenings", descFr: "Un plat par soir cette semaine", descEn: "One dish every evening this week" },
-  { mode: "noon_eve", emoji: "☀️🌙", labelFr: "Midi & soir", labelEn: "Lunch & dinner", descFr: "Deux repas par jour, toute la semaine", descEn: "Two meals a day, all week" },
-  { mode: "full", emoji: "📅", labelFr: "Semaine complète", labelEn: "Full week", descFr: "3 repas par jour, 7 jours", descEn: "3 meals a day, 7 days" },
+const PLAN_OPTIONS: {
+  mode: PlanMode;
+  emoji: string;
+  labelFr: string;
+  labelEn: string;
+  descFr: string;
+  descEn: string;
+}[] = [
+  {
+    mode: "single",
+    emoji: "🍽️",
+    labelFr: "Ce soir",
+    labelEn: "Tonight",
+    descFr: "Un seul repas pour maintenant",
+    descEn: "One meal for right now",
+  },
+  {
+    mode: "evening",
+    emoji: "🌙",
+    labelFr: "Tous les soirs",
+    labelEn: "All evenings",
+    descFr: "Un plat par soir cette semaine",
+    descEn: "One dish every evening this week",
+  },
+  {
+    mode: "noon_eve",
+    emoji: "☀️🌙",
+    labelFr: "Midi & soir",
+    labelEn: "Lunch & dinner",
+    descFr: "Deux repas par jour, toute la semaine",
+    descEn: "Two meals a day, all week",
+  },
+  {
+    mode: "full",
+    emoji: "📅",
+    labelFr: "Semaine complète",
+    labelEn: "Full week",
+    descFr: "3 repas par jour, 7 jours",
+    descEn: "3 meals a day, 7 days",
+  },
 ];
 
 const CRAVING_OPTIONS_FR = [
@@ -174,8 +224,10 @@ export function PlanSection({
   const [isGenerating, setIsGenerating] = useState(false);
 
   const toggleCraving = (label: string) => {
-    setSelectedCravings((prev) => {
-      const next = prev.includes(label) ? prev.filter((c) => c !== label) : [...prev, label];
+    setSelectedCravings(prev => {
+      const next = prev.includes(label)
+        ? prev.filter(c => c !== label)
+        : [...prev, label];
       // Sync to preferences field
       const base = preferences.replace(/\|cravings:[^|]*/g, "").trim();
       const cravingStr = next.length > 0 ? ` | ${next.join(", ")}` : "";
@@ -211,15 +263,11 @@ export function PlanSection({
           </p>
         </div>
 
-        {error && (
-          <div className="bg-destructive/10 text-destructive rounded-xl px-4 py-3 text-sm font-medium">
-            {error}
-          </div>
-        )}
+        {error && <AiStatusCard message={error} />}
 
         {/* Plan mode tiles */}
         <div className="grid grid-cols-2 gap-3">
-          {PLAN_OPTIONS.map((opt) => {
+          {PLAN_OPTIONS.map(opt => {
             const isSelected = planMode === opt.mode;
             return (
               <button
@@ -233,7 +281,9 @@ export function PlanSection({
                 }`}
               >
                 <div className="text-2xl mb-1">{opt.emoji}</div>
-                <div className={`text-sm font-bold ${isSelected ? "text-primary" : "text-foreground"}`}>
+                <div
+                  className={`text-sm font-bold ${isSelected ? "text-primary" : "text-foreground"}`}
+                >
                   {lang === "fr" ? opt.labelFr : opt.labelEn}
                 </div>
                 <div className="text-xs text-muted-foreground mt-0.5 leading-snug">
@@ -247,10 +297,12 @@ export function PlanSection({
         {/* Craving chips */}
         <div className="space-y-2">
           <p className="text-sm font-semibold text-foreground">
-            {lang === "fr" ? "Une envie particulière ? (optionnel)" : "Any particular craving? (optional)"}
+            {lang === "fr"
+              ? "Une envie particulière ? (optionnel)"
+              : "Any particular craving? (optional)"}
           </p>
           <div className="flex flex-wrap gap-2">
-            {CRAVING_OPTIONS_FR.map((c) => {
+            {CRAVING_OPTIONS_FR.map(c => {
               const isActive = selectedCravings.includes(c.label);
               return (
                 <button
@@ -274,13 +326,19 @@ export function PlanSection({
         {/* Free preference field */}
         <div className="space-y-1.5">
           <label className="text-sm font-semibold text-foreground">
-            {lang === "fr" ? "Autre envie ou contrainte ?" : "Any other craving or constraint?"}
+            {lang === "fr"
+              ? "Autre envie ou contrainte ?"
+              : "Any other craving or constraint?"}
           </label>
           <textarea
             value={preferences}
-            onChange={(e) => onPreferencesChange(e.target.value)}
+            onChange={e => onPreferencesChange(e.target.value)}
             rows={2}
-            placeholder={lang === "fr" ? "Ex : sans gluten, repas romantique, cuisine asiatique…" : "e.g. gluten-free, romantic dinner, Asian cuisine…"}
+            placeholder={
+              lang === "fr"
+                ? "Ex : sans gluten, repas romantique, cuisine asiatique…"
+                : "e.g. gluten-free, romantic dinner, Asian cuisine…"
+            }
             className="w-full bg-surface-subtle border border-surface-border rounded-xl px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
           />
         </div>
@@ -295,11 +353,16 @@ export function PlanSection({
         >
           <Sparkles className="size-5" />
           {isGenerating
-            ? (lang === "fr" ? "Génération…" : "Generating…")
+            ? lang === "fr"
+              ? "Génération…"
+              : "Generating…"
             : lang === "fr"
-              ? planMode === "single" ? "✨ Voir les menus" : "✨ Planifier ma semaine"
-              : planMode === "single" ? "✨ See menus" : "✨ Plan my week"
-          }
+              ? planMode === "single"
+                ? "✨ Voir les menus"
+                : "✨ Planifier ma semaine"
+              : planMode === "single"
+                ? "✨ See menus"
+                : "✨ Plan my week"}
         </Button>
       </div>
     </div>
@@ -342,7 +405,7 @@ export function ConfirmSection({
   onRestart: () => void;
 }) {
   const { t, lang } = useLanguage();
-  const confirmedCount = items.filter((i) => i.confirmed).length;
+  const confirmedCount = items.filter(i => i.confirmed).length;
 
   return (
     <div className="flex-1 flex flex-col items-center px-4 py-6 md:py-10 animate-fade-in-up">
@@ -358,7 +421,9 @@ export function ConfirmSection({
           )}
           <div className="flex-1 min-w-0">
             <h2 className="text-lg font-semibold shimmer-gold">
-              {items.some((i) => i.confidence !== "suggestion") ? t("hereIsWhatISee") : t("whatInKitchen")}
+              {items.some(i => i.confidence !== "suggestion")
+                ? t("hereIsWhatISee")
+                : t("whatInKitchen")}
             </h2>
             <p className="text-sm text-muted-foreground mt-0.5 leading-snug">
               {summary}
@@ -369,7 +434,13 @@ export function ConfirmSection({
         {/* Instructions */}
         <div className="bg-surface-subtle border border-surface-border rounded-xl px-4 py-3 text-sm text-muted-foreground">
           <p>
-            <strong className="text-foreground">{t("verifyIngredients")}</strong> — {lang === "fr" ? "coche ✅ ceux que tu veux utiliser, corrige les erreurs avec ✏️, ou ajoute ce qui manque." : "check ✅ those you want to use, fix errors with ✏️, or add what's missing."}
+            <strong className="text-foreground">
+              {t("verifyIngredients")}
+            </strong>{" "}
+            —{" "}
+            {lang === "fr"
+              ? "coche ✅ ceux que tu veux utiliser, corrige les erreurs avec ✏️, ou ajoute ce qui manque."
+              : "check ✅ those you want to use, fix errors with ✏️, or add what's missing."}
           </p>
         </div>
 
@@ -393,9 +464,11 @@ export function ConfirmSection({
           <input
             type="text"
             value={newItemName}
-            onChange={(e) => onNewItemNameChange(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && onAddItem()}
-            placeholder={lang === "fr" ? "Ajouter un ingrédient…" : "Add an ingredient…"}
+            onChange={e => onNewItemNameChange(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && onAddItem()}
+            placeholder={
+              lang === "fr" ? "Ajouter un ingrédient…" : "Add an ingredient…"
+            }
             className="flex-1 rounded-xl border border-input bg-card px-4 py-2.5 text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary/50 transition shadow-sm"
           />
           <Button
@@ -418,24 +491,26 @@ export function ConfirmSection({
           >
             <Sparkles className="size-4 text-chart-2" />
             {lang === "fr" ? "Une envie ?" : "Any craving?"}
-            <span className="text-muted-foreground font-normal">{lang === "fr" ? "(optionnel)" : "(optional)"}</span>
+            <span className="text-muted-foreground font-normal">
+              {lang === "fr" ? "(optionnel)" : "(optional)"}
+            </span>
           </label>
           <input
             id="preferences-confirm"
             type="text"
             value={preferences}
-            onChange={(e) => onPreferencesChange(e.target.value)}
-            placeholder={lang === "fr" ? "Rapide, comfort food, cuisine asiatique…" : "Quick, comfort food, Asian cuisine…"}
+            onChange={e => onPreferencesChange(e.target.value)}
+            placeholder={
+              lang === "fr"
+                ? "Rapide, comfort food, cuisine asiatique…"
+                : "Quick, comfort food, Asian cuisine…"
+            }
             className="w-full rounded-xl border border-surface-border bg-card px-4 py-3 text-base placeholder:text-muted-foreground/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40 transition"
           />
         </div>
 
         {/* Error */}
-        {error && (
-          <div className="bg-destructive/10 text-destructive rounded-xl px-4 py-3 text-sm font-medium">
-            {error}
-          </div>
-        )}
+        {error && <AiStatusCard message={error} />}
 
         {/* Confirm button */}
         <Button
@@ -443,10 +518,12 @@ export function ConfirmSection({
           onClick={onConfirm}
           disabled={confirmedCount === 0}
           size="lg"
-          className="w-full h-14 text-lg font-bold rounded-xl gap-2 shadow-lg shadow-primary/20 hover:shadow-xl hover:shadow-primary/30 transition-all disabled:opacity-40 disabled:shadow-none"
+          className="h-14 w-full gap-2 rounded-full text-lg font-bold shadow-cta disabled:shadow-none"
         >
           <ChefHat className="size-5" />
-          {lang === "fr" ? `Proposer des menus (${confirmedCount} ingrédient${confirmedCount > 1 ? "s" : ""})` : `Suggest menus (${confirmedCount} ingredient${confirmedCount > 1 ? "s" : ""})`}
+          {lang === "fr"
+            ? `Proposer des menus (${confirmedCount} ingrédient${confirmedCount > 1 ? "s" : ""})`
+            : `Suggest menus (${confirmedCount} ingredient${confirmedCount > 1 ? "s" : ""})`}
         </Button>
 
         {/* Restart */}
@@ -482,7 +559,8 @@ export function IngredientRow({
   const { lang } = useLanguage();
   const [editValue, setEditValue] = useState(item.name);
   const emoji = CATEGORY_EMOJI[item.category] || "📦";
-  const isUncertain = item.confidence === "basse" || item.confidence === "moyenne";
+  const isUncertain =
+    item.confidence === "basse" || item.confidence === "moyenne";
 
   if (item.editing) {
     return (
@@ -491,8 +569,8 @@ export function IngredientRow({
         <input
           type="text"
           value={editValue}
-          onChange={(e) => setEditValue(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && onSaveEdit(index, editValue)}
+          onChange={e => setEditValue(e.target.value)}
+          onKeyDown={e => e.key === "Enter" && onSaveEdit(index, editValue)}
           autoFocus
           className="flex-1 bg-transparent text-sm font-medium focus:outline-none"
         />
@@ -536,7 +614,9 @@ export function IngredientRow({
         <span className="text-sm font-medium truncate block">{item.name}</span>
         {isUncertain && (
           <span className="text-xs text-chart-2 font-medium">
-            {lang === "fr" ? "Pas sûr — corrige si besoin" : "Not sure — correct if needed"}
+            {lang === "fr"
+              ? "Pas sûr — corrige si besoin"
+              : "Not sure — correct if needed"}
           </span>
         )}
       </div>
@@ -580,35 +660,39 @@ export function LoadingSection({
   emojis: string[];
 }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center px-4 py-16">
-      <div className="text-center space-y-8">
-        {/* Emoji animation */}
-        <div className="flex items-end justify-center gap-3 text-4xl">
-          <span className="animate-bounce-cook">{emojis[0]}</span>
-          <span className="animate-bounce-cook-delayed">{emojis[1]}</span>
-          <span className="animate-bounce-cook-delayed-2">{emojis[2]}</span>
-        </div>
-
-        {/* Message */}
-        <div className="space-y-2">
-          <p className="text-lg font-semibold shimmer-gold transition-all duration-500">
+    <div
+      className="flex-1 px-4 py-8 md:py-12"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div className="mx-auto w-full max-w-md space-y-5">
+        <div className="space-y-2 text-center">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
+            {emojis.join("  ")}
+          </p>
+          <p className="font-display text-2xl font-semibold text-foreground transition-all duration-500">
             {message}
           </p>
           <p className="text-sm text-muted-foreground">{subtitle}</p>
         </div>
-
-        {/* Progress dots */}
-        <div className="flex justify-center gap-1.5">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="size-2 rounded-full bg-primary/60 animate-pulse"
-              style={{ animationDelay: `${i * 0.3}s` }}
-            />
-          ))}
-        </div>
-
-
+        {[0, 1].map(i => (
+          <div
+            key={i}
+            className="overflow-hidden rounded-[1.6rem] border border-border/70 bg-card shadow-warm"
+          >
+            <div className="omq-skeleton h-40 w-full rounded-none" />
+            <div className="space-y-2.5 p-4">
+              <div className="omq-skeleton h-5 w-2/3" />
+              <div className="omq-skeleton h-3 w-full" />
+              <div className="omq-skeleton h-3 w-4/5" />
+              <div className="flex gap-2 pt-1">
+                <div className="omq-skeleton h-7 w-16 rounded-full" />
+                <div className="omq-skeleton h-7 w-16 rounded-full" />
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -644,11 +728,18 @@ export function ResultsSection({
   imageBusy?: Record<number, boolean>;
 }) {
   const { lang } = useLanguage();
-  const { SLOT_DAY_LABEL: SLOT_DAY_LABEL_T, SLOT_MEAL_LABEL: SLOT_MEAL_LABEL_T } = useTranslatedConfig();
+  const {
+    SLOT_DAY_LABEL: SLOT_DAY_LABEL_T,
+    SLOT_MEAL_LABEL: SLOT_MEAL_LABEL_T,
+  } = useTranslatedConfig();
   const isWeekly = planMode !== "single";
 
   // Group menus by day for weekly display
-  const byDay: Array<{ day: string; dayLabel: string; items: Array<{ menu: Menu; index: number }> }> = [];
+  const byDay: Array<{
+    day: string;
+    dayLabel: string;
+    items: Array<{ menu: Menu; index: number }>;
+  }> = [];
   if (isWeekly) {
     const DAYS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
     for (const day of DAYS) {
@@ -663,20 +754,36 @@ export function ResultsSection({
 
   return (
     <div className="flex-1 px-4 py-8 md:py-12">
-      <div className="max-w-md mx-auto space-y-6 stagger-children">
+      <div className="mx-auto max-w-lg space-y-6 lg:max-w-5xl stagger-children">
         {/* Header */}
-        <div className="text-center space-y-1">
+        <div className="space-y-1 text-center">
           {isWeekly ? (
             <>
-              <h2 className="text-2xl font-bold text-gold">{lang === "fr" ? "Ton planning de la semaine ! 📅" : "Your weekly meal plan! 📅"}</h2>
-              <p className="text-muted-foreground text-sm">
-                {lang === "fr" ? `${menus.length} repas préparés avec tes ingrédients` : `${menus.length} meals prepared with your ingredients`}
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
+                {lang === "fr" ? "La semaine" : "The week"}
+              </p>
+              <h2 className="text-3xl text-foreground">
+                {lang === "fr"
+                  ? "Ton planning de la semaine"
+                  : "Your weekly meal plan"}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {lang === "fr"
+                  ? `${menus.length} repas préparés avec tes ingrédients`
+                  : `${menus.length} meals prepared with your ingredients`}
               </p>
             </>
           ) : (
             <>
-              <h2 className="text-2xl font-bold text-gold">{lang === "fr" ? "Voilà mes suggestions ! 👨‍🍳" : "Here are my suggestions! 👨‍🍳"}</h2>
-              <p className="text-muted-foreground text-sm">
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
+                {lang === "fr" ? "Avec ce que tu as" : "With what you have"}
+              </p>
+              <h2 className="text-3xl text-foreground">
+                {lang === "fr"
+                  ? "Voilà mes suggestions"
+                  : "Here are my suggestions"}
+              </h2>
+              <p className="text-sm text-muted-foreground">
                 {lang === "fr"
                   ? `${menus.length} idée${menus.length > 1 ? "s" : ""} pour régaler tes papilles`
                   : `${menus.length} idea${menus.length > 1 ? "s" : ""} to treat your taste buds`}
@@ -701,92 +808,105 @@ export function ResultsSection({
             </span>
           </div>
         )}
-        {!isAuthenticated && (() => {
-          const usedToday = getAnonymousUsageToday();
-          const remaining = Math.max(0, ANON_DAILY_LIMIT - usedToday);
-          return (
-            <button
-              type="button"
-              onClick={onNavigateSignup}
-              className="w-full flex items-center gap-3 bg-primary/10 hover:bg-primary/15 border border-primary/20 rounded-xl px-4 py-3.5 transition text-left group"
-            >
-              <div className="size-10 rounded-full bg-primary/20 flex items-center justify-center shrink-0 group-hover:bg-primary/30 transition">
-                <UserPlus className="size-5 text-primary" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-foreground">
-                  {lang === "fr"
-                    ? remaining > 0
-                      ? "💾 Crée un compte gratuit pour continuer"
-                      : "🔒 Crée un compte gratuit pour continuer"
-                    : remaining > 0
-                      ? "💾 Create a free account to continue"
-                      : "🔒 Create a free account to continue"}
-                </p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {lang === "fr"
-                    ? remaining > 0
-                      ? "Sans CB · 2 recettes/jour · sauvegarde ton historique"
-                      : "Tu as utilisé ta génération gratuite · sans CB · 2 recettes/jour incluses"
-                    : remaining > 0
-                      ? "No credit card · 2 recipes/day · save your history"
-                      : "Free generation used · no credit card · 2 recipes/day included"}
-                </p>
-              </div>
-              <History className="size-4 text-primary/50 shrink-0" />
-            </button>
-          );
-        })()}
+        {!isAuthenticated &&
+          (() => {
+            const usedToday = getAnonymousUsageToday();
+            const remaining = Math.max(0, ANON_DAILY_LIMIT - usedToday);
+            return (
+              <button
+                type="button"
+                onClick={onNavigateSignup}
+                className="group flex w-full items-center gap-3 rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/10 to-amber-500/10 px-4 py-3.5 text-left shadow-warm transition hover:border-primary/40"
+              >
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 transition group-hover:bg-primary/25">
+                  <UserPlus className="size-5 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-foreground">
+                    {lang === "fr"
+                      ? remaining > 0
+                        ? "💾 Crée un compte gratuit pour continuer"
+                        : "🔒 Crée un compte gratuit pour continuer"
+                      : remaining > 0
+                        ? "💾 Create a free account to continue"
+                        : "🔒 Create a free account to continue"}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {lang === "fr"
+                      ? remaining > 0
+                        ? "Sans CB · 2 recettes/jour · sauvegarde ton historique"
+                        : "Tu as utilisé ta génération gratuite · sans CB · 2 recettes/jour incluses"
+                      : remaining > 0
+                        ? "No credit card · 2 recipes/day · save your history"
+                        : "Free generation used · no credit card · 2 recipes/day included"}
+                  </p>
+                </div>
+                <History className="size-4 text-primary/50 shrink-0" />
+              </button>
+            );
+          })()}
 
         {/* Menu cards — weekly grouped or single */}
-        {isWeekly ? (
-          byDay.map(({ day, dayLabel, items }) => (
-            <div key={day} className="space-y-3">
-              {/* Day header */}
-              <div className="flex items-center gap-3">
-                <div className="flex-1 h-px bg-border/50" />
-                <span className="text-sm font-bold text-primary px-2">{dayLabel}</span>
-                <div className="flex-1 h-px bg-border/50" />
-              </div>
-              {items.map(({ menu, index }) => {
-                const [, meal] = (menu.slot || "").split("_");
-                return (
-                  <div key={index}>
-                    {meal && (
-                      <p className="text-xs font-semibold text-muted-foreground mb-1.5 ml-1">
-                        {SLOT_MEAL_LABEL_T[meal] || meal}
-                      </p>
-                    )}
-                    <MenuCard
-                      menu={menu}
-                      index={index}
-                      imageUrl={menuImages[index]}
-                      imageBusy={!!imageBusy?.[index]}
-                      isExpanded={expandedMenu === index}
-                      onToggle={() => onToggleExpand(expandedMenu === index ? null : index)}
-                      onImageLoaded={() => onImageLoaded(index)}
-                    />
+        <div
+          className={
+            !isWeekly && expandedMenu === null
+              ? "grid gap-4 md:grid-cols-2"
+              : "mx-auto max-w-lg space-y-4"
+          }
+        >
+          {isWeekly
+            ? byDay.map(({ day, dayLabel, items }) => (
+                <div key={day} className="space-y-3">
+                  {/* Day header */}
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 h-px bg-border/50" />
+                    <span className="text-sm font-bold text-primary px-2">
+                      {dayLabel}
+                    </span>
+                    <div className="flex-1 h-px bg-border/50" />
                   </div>
-                );
-              })}
-            </div>
-          ))
-        ) : (
-          menus.map((menu, index) => (
-            <MenuCard
-              key={menu.name}
-              menu={menu}
-              index={index}
-              imageUrl={menuImages[index]}
-              imageBusy={!!imageBusy?.[index]}
-              isExpanded={expandedMenu === index}
-              onToggle={() =>
-                onToggleExpand(expandedMenu === index ? null : index)
-              }
-              onImageLoaded={() => onImageLoaded(index)}
-            />
-          ))
-        )}
+                  {items.map(({ menu, index }) => {
+                    const [, meal] = (menu.slot || "").split("_");
+                    return (
+                      <div key={index}>
+                        {meal && (
+                          <p className="text-xs font-semibold text-muted-foreground mb-1.5 ml-1">
+                            {SLOT_MEAL_LABEL_T[meal] || meal}
+                          </p>
+                        )}
+                        <MenuCard
+                          menu={menu}
+                          index={index}
+                          imageUrl={menuImages[index]}
+                          imageBusy={!!imageBusy?.[index]}
+                          isExpanded={expandedMenu === index}
+                          onToggle={() =>
+                            onToggleExpand(
+                              expandedMenu === index ? null : index,
+                            )
+                          }
+                          onImageLoaded={() => onImageLoaded(index)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
+            : menus.map((menu, index) => (
+                <MenuCard
+                  key={menu.name}
+                  menu={menu}
+                  index={index}
+                  imageUrl={menuImages[index]}
+                  imageBusy={!!imageBusy?.[index]}
+                  isExpanded={expandedMenu === index}
+                  onToggle={() =>
+                    onToggleExpand(expandedMenu === index ? null : index)
+                  }
+                  onImageLoaded={() => onImageLoaded(index)}
+                />
+              ))}
+        </div>
 
         {/* Actions */}
         <div className="space-y-3 pt-2">
@@ -805,7 +925,7 @@ export function ResultsSection({
             type="button"
             variant="outline"
             onClick={onRestart}
-            className="w-full h-12 rounded-xl gap-2 text-base font-semibold border-border/80 hover:bg-secondary"
+            className="mx-auto h-12 w-full max-w-lg gap-2 rounded-full border-border/80 text-base font-bold hover:bg-secondary"
           >
             <RotateCcw className="size-4" />
             {lang === "fr" ? "Recommencer" : "Start over"}
@@ -857,7 +977,9 @@ export function MenuCard({
       `📝 ${lang === "fr" ? "Préparation" : "Instructions"} :`,
       ...menu.steps.map((s: string, idx: number) => `${idx + 1}. ${s}`),
       ``,
-      lang === "fr" ? `Recette générée avec On Mange Quoi ? 👉 onmangequoi.net` : `Recipe generated with On Mange Quoi? 👉 onmangequoi.net`,
+      lang === "fr"
+        ? `Recette générée avec On Mange Quoi ? 👉 onmangequoi.net`
+        : `Recipe generated with On Mange Quoi? 👉 onmangequoi.net`,
     ];
     const shareText = lines.join("\n");
     const shareTitle = `${menu.name} — On Mange Quoi ?`;
@@ -868,22 +990,38 @@ export function MenuCard({
           const response = await fetch(imgSrc).catch(() => null);
           if (response?.ok) {
             const blob = await response.blob();
-            const file = new File([blob], `${menu.name.replace(/\s+/g, "-")}.jpg`, { type: blob.type || "image/jpeg" });
+            const file = new File(
+              [blob],
+              `${menu.name.replace(/\s+/g, "-")}.jpg`,
+              { type: blob.type || "image/jpeg" },
+            );
             if (navigator.canShare({ files: [file] })) {
-              await navigator.share({ title: shareTitle, text: shareText, files: [file] });
+              await navigator.share({
+                title: shareTitle,
+                text: shareText,
+                files: [file],
+              });
               return;
             }
           }
         }
-        await navigator.share({ title: shareTitle, text: shareText, url: "https://onmangequoi.net" });
-      } catch { /* user cancelled */ }
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          url: "https://onmangequoi.net",
+        });
+      } catch {
+        /* user cancelled */
+      }
     } else {
       // Desktop fallback: copy text to clipboard
       try {
         await navigator.clipboard.writeText(shareText);
         setShareCopied(true);
         setTimeout(() => setShareCopied(false), 3000);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
   };
 
@@ -902,7 +1040,9 @@ export function MenuCard({
       setTimeout(() => {
         // Cache-bust by adding a retry param
         const sep = imgSrc.includes("?") ? "&" : "?";
-        setImgSrc(`${imgSrc.split("&_r=")[0]}${sep}_r=${retryCountRef.current}`);
+        setImgSrc(
+          `${imgSrc.split("&_r=")[0]}${sep}_r=${retryCountRef.current}`,
+        );
         setImgError(false);
       }, delay);
     } else {
@@ -928,57 +1068,77 @@ export function MenuCard({
         ? "text-chart-4"
         : "text-chart-2";
 
-  const typeConfig: Record<string, { emoji: string; label: string; bg: string; text: string }> = {
-    "peu calorique": { emoji: "🥗", label: "Léger & Régime", bg: "bg-emerald-500/15 dark:bg-emerald-950/60", text: "text-emerald-700 dark:text-emerald-400" },
-    "sport":         { emoji: "💪", label: "Sport & Énergie", bg: "bg-blue-500/15 dark:bg-blue-950/60",    text: "text-blue-700 dark:text-blue-400" },
-    "gourmande":     { emoji: "🍫", label: "Gourmand",        bg: "bg-amber-500/15 dark:bg-amber-950/60",   text: "text-amber-700 dark:text-amber-400" },
+  const typeConfig: Record<
+    string,
+    { emoji: string; label: string; bg: string; text: string }
+  > = {
+    "peu calorique": {
+      emoji: "🥗",
+      label: "Léger & Régime",
+      bg: "bg-emerald-500/15 dark:bg-emerald-950/60",
+      text: "text-emerald-700 dark:text-emerald-400",
+    },
+    sport: {
+      emoji: "💪",
+      label: "Sport & Énergie",
+      bg: "bg-blue-500/15 dark:bg-blue-950/60",
+      text: "text-blue-700 dark:text-blue-400",
+    },
+    gourmande: {
+      emoji: "🍫",
+      label: "Gourmand",
+      bg: "bg-amber-500/15 dark:bg-amber-950/60",
+      text: "text-amber-700 dark:text-amber-400",
+    },
   };
   const typeKey = (menu.type || "").toLowerCase();
   const typeInfo = typeConfig[typeKey];
 
   return (
-    <div className="card-premium rounded-2xl border border-surface-border bg-card overflow-hidden shadow-lg">
+    <article className="card-premium overflow-hidden rounded-[1.6rem] border border-border/70 bg-card shadow-warm">
       {/* Image */}
-      <div className="aspect-[16/10] bg-muted relative overflow-hidden">
+      <div className="relative aspect-[4/3] overflow-hidden bg-muted sm:aspect-[16/10]">
         {imgSrc && !imgError && (
           <img
             src={imgSrc}
             alt={menu.name}
             className={`w-full h-full object-cover transition-opacity duration-500 ${imgLoaded ? "opacity-100" : "opacity-0 absolute"}`}
-            onLoad={() => { setImgLoaded(true); onImageLoaded?.(); }}
+            onLoad={() => {
+              setImgLoaded(true);
+              onImageLoaded?.();
+            }}
             onError={handleImgError}
           />
         )}
-        {(!imgSrc || !imgLoaded || imgError) && (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-2">
-            <div className={`text-3xl ${imageBusy ? "animate-pulse" : ""}`}>
-              {["🥗", "💪", "🍫"][index % 3]}
-            </div>
-            <p className="text-xs text-muted-foreground font-medium px-4 text-center">
-              {imageBusy
-                ? lang === "fr"
-                  ? "📸 Génération de la photo…"
-                  : "📸 Generating photo…"
-                : lang === "fr"
-                  ? "Ouvre la recette pour la photo"
-                  : "Open the recipe for the photo"}
-            </p>
+        {imgSrc && !imgLoaded && !imgError && (
+          <div className="omq-skeleton absolute inset-0 rounded-none" />
+        )}
+        {(!imgSrc || imgError) && (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2">
+            {imageBusy ? (
+              <div className="omq-skeleton absolute inset-0 rounded-none" />
+            ) : (
+              <>
+                <div className="text-3xl">{["🥗", "💪", "🍫"][index % 3]}</div>
+                <p className="px-4 text-center text-xs font-medium text-muted-foreground">
+                  {lang === "fr"
+                    ? "Ouvre la recette pour la photo"
+                    : "Open the recipe for the photo"}
+                </p>
+              </>
+            )}
             {imageBusy && (
-              <div className="flex gap-1">
-                {[0, 1, 2].map((i) => (
-                  <div
-                    key={i}
-                    className="size-1.5 rounded-full bg-primary/40 animate-pulse"
-                    style={{ animationDelay: `${i * 0.3}s` }}
-                  />
-                ))}
-              </div>
+              <p className="relative z-10 rounded-full bg-card/90 px-3 py-1 text-xs font-semibold text-foreground shadow-sm">
+                {lang === "fr" ? "La photo arrive…" : "Photo on the way…"}
+              </p>
             )}
           </div>
         )}
         {/* Type badge overlaid on image */}
         {typeInfo && (
-          <div className={`absolute top-2 left-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold shadow-sm ${typeInfo.bg} ${typeInfo.text}`}>
+          <div
+            className={`absolute top-2 left-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold shadow-sm ${typeInfo.bg} ${typeInfo.text}`}
+          >
             <span>{typeInfo.emoji}</span>
             <span>{typeInfo.label}</span>
           </div>
@@ -987,29 +1147,49 @@ export function MenuCard({
         {menu.chefInspired && menu.chefName && (
           <div className="absolute top-2 right-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold shadow-lg bg-gradient-to-r from-amber-500/90 to-orange-500/90 text-white backdrop-blur-sm">
             <span>👨‍🍳</span>
-            <span>{lang === "fr" ? `Inspiré du Chef ${menu.chefName}` : `Inspired by Chef ${menu.chefName}`}</span>
+            <span>
+              {lang === "fr"
+                ? `Inspiré du Chef ${menu.chefName}`
+                : `Inspired by Chef ${menu.chefName}`}
+            </span>
           </div>
         )}
         {/* Manual refresh button — always accessible, bottom-right corner */}
         <button
-          onClick={(e) => { e.stopPropagation(); handleManualRefresh(); }}
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            handleManualRefresh();
+          }}
+          aria-label={lang === "fr" ? "Regénérer l'image" : "Regenerate image"}
           title={lang === "fr" ? "Regénérer l'image" : "Regenerate image"}
-          className="absolute bottom-2 right-2 size-7 flex items-center justify-center rounded-full bg-black/50 backdrop-blur-sm text-white/70 hover:text-white hover:bg-black/70 transition-all duration-200 opacity-60 hover:opacity-100"
+          className="absolute bottom-3 right-3 flex size-10 items-center justify-center rounded-full bg-black/50 text-white/80 backdrop-blur-sm transition hover:bg-black/70 hover:text-white"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
-            <path d="M21 3v5h-5"/>
-            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
-            <path d="M8 16H3v5"/>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
           </svg>
         </button>
       </div>
 
       {/* Content */}
-      <div className="p-4 space-y-3">
+      <div className="space-y-3 p-4 sm:p-5">
         <div>
-          <h3 className="text-lg font-bold leading-tight">{menu.name}</h3>
-          <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+          <h3 className="text-xl leading-tight">{menu.name}</h3>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
             {menu.description}
           </p>
         </div>
@@ -1039,14 +1219,15 @@ export function MenuCard({
 
         {/* Expandable recipe */}
         {isExpanded && (
-          <div className="space-y-4 pt-2 border-t border-border/50 animate-fade-in-up">
+          <div className="animate-fade-in-up space-y-4 rounded-2xl bg-warm p-3.5 sm:p-4">
             {/* Ingredients */}
             <div>
               <h4 className="text-sm font-bold flex items-center gap-1.5 mb-2">
-                <span className="text-base">🥕</span> {lang === "fr" ? "Ingrédients" : "Ingredients"}
+                <span className="text-base">🥕</span>{" "}
+                {lang === "fr" ? "Ingrédients" : "Ingredients"}
               </h4>
               <ul className="space-y-1">
-                {menu.ingredients.map((ing) => (
+                {menu.ingredients.map(ing => (
                   <li
                     key={ing}
                     className="text-sm text-muted-foreground flex items-start gap-2"
@@ -1061,7 +1242,8 @@ export function MenuCard({
             {/* Steps */}
             <div>
               <h4 className="text-sm font-bold flex items-center gap-1.5 mb-2">
-                <span className="text-base">📝</span> {lang === "fr" ? "Préparation" : "Instructions"}
+                <span className="text-base">📝</span>{" "}
+                {lang === "fr" ? "Préparation" : "Instructions"}
               </h4>
               <ol className="space-y-2">
                 {menu.steps.map((step, i) => (
@@ -1079,16 +1261,24 @@ export function MenuCard({
 
             {/* Extras — optional ingredients to buy (with Amazon affiliate links) */}
             {menu.extras && menu.extras.length > 0 && (
-              <div className="bg-chart-2/10 rounded-xl p-3 affiliate-section" data-noads="true">
+              <div
+                className="bg-chart-2/10 rounded-xl p-3 affiliate-section"
+                data-noads="true"
+              >
                 <h4 className="text-sm font-bold flex items-center gap-1.5 mb-2 text-chart-2">
                   <ShoppingCart className="size-4" />
-                  {lang === "fr" ? "Pour aller plus loin (optionnel)" : "Go further (optional)"}
+                  {lang === "fr"
+                    ? "Pour aller plus loin (optionnel)"
+                    : "Go further (optional)"}
                 </h4>
                 <ul className="space-y-1.5">
-                  {menu.extras.map((extra) => {
+                  {menu.extras.map(extra => {
                     // Extract just the ingredient name (remove quantity/unit prefix like "1 c.à.s de ")
                     const ingredientName = extra
-                      .replace(/^\d+[\s,.]*(g|kg|cl|ml|L|c\.à\.s|c\.à\.c|cuillère[s]?[^\s]*|pincée[s]?|filet|poignée[s]?|tranche[s]?|morceau[x]?)?\s+(de\s+|d['']\s*)?/i, "")
+                      .replace(
+                        /^\d+[\s,.]*(g|kg|cl|ml|L|c\.à\.s|c\.à\.c|cuillère[s]?[^\s]*|pincée[s]?|filet|poignée[s]?|tranche[s]?|morceau[x]?)?\s+(de\s+|d['']\s*)?/i,
+                        "",
+                      )
                       .trim();
                     // Amazon affiliate search URL (tag to be replaced with real affiliate ID)
                     const amazonUrl = `https://www.amazon.fr/s?k=${encodeURIComponent(ingredientName)}&tag=onmangequoi-21`;
@@ -1098,14 +1288,21 @@ export function MenuCard({
                         className="text-sm flex items-center gap-2"
                       >
                         <span className="text-chart-2 mt-0.5 shrink-0">+</span>
-                        <span className="text-muted-foreground flex-1">{extra}</span>
+                        <span className="text-muted-foreground flex-1">
+                          {extra}
+                        </span>
                         <a
                           href={amazonUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9900]/15 hover:bg-[#FF9900]/30 text-[#FF9900] text-xs font-semibold transition-colors"
                           title={`Acheter sur Amazon`}
-                          onClick={() => trackCtaClick({ link_url: amazonUrl, cta_name: `amazon_${ingredientName}` })}
+                          onClick={() =>
+                            trackCtaClick({
+                              link_url: amazonUrl,
+                              cta_name: `amazon_${ingredientName}`,
+                            })
+                          }
                         >
                           🛒 Amazon
                         </a>
@@ -1114,7 +1311,9 @@ export function MenuCard({
                   })}
                 </ul>
                 <p className="text-xs text-muted-foreground/50 mt-2">
-                  {lang === "fr" ? "* Liens affiliés Amazon — tu soutiens l'app sans frais supplémentaires" : "* Amazon affiliate links — you support the app at no extra cost"}
+                  {lang === "fr"
+                    ? "* Liens affiliés Amazon — tu soutiens l'app sans frais supplémentaires"
+                    : "* Amazon affiliate links — you support the app at no extra cost"}
                 </p>
               </div>
             )}
@@ -1122,26 +1321,30 @@ export function MenuCard({
         )}
 
         {/* Toggle + Share row */}
-        <div className="flex items-center" data-noads="true">
+        <div className="flex items-center gap-2" data-noads="true">
           <button
             type="button"
             onClick={onToggle}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-semibold text-primary hover:text-primary/80 transition"
+            aria-expanded={isExpanded}
+            className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-primary/10 text-sm font-bold text-primary transition hover:bg-primary/15"
           >
             {isExpanded ? (
               <>
-                {lang === "fr" ? "Masquer la recette" : "Hide recipe"} <ChevronUp className="size-4" />
+                {lang === "fr" ? "Masquer la recette" : "Hide recipe"}{" "}
+                <ChevronUp className="size-4" />
               </>
             ) : (
               <>
-                {lang === "fr" ? "Voir la recette" : "View recipe"} <ChevronDown className="size-4" />
+                {lang === "fr" ? "Voir la recette" : "View recipe"}{" "}
+                <ChevronDown className="size-4" />
               </>
             )}
           </button>
           <button
             type="button"
             onClick={handleNativeShare}
-            className="flex items-center justify-center size-8 rounded-full hover:bg-surface-hover transition text-muted-foreground hover:text-primary"
+            className="flex size-11 items-center justify-center rounded-full border border-border text-muted-foreground transition hover:bg-surface-hover hover:text-primary"
+            aria-label={lang === "fr" ? "Partager" : "Share"}
             title={lang === "fr" ? "Partager" : "Share"}
           >
             <Share2 className="size-4" />
@@ -1151,6 +1354,6 @@ export function MenuCard({
           )}
         </div>
       </div>
-    </div>
+    </article>
   );
 }

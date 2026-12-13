@@ -12,15 +12,32 @@ export function SignupPage() {
         <div className="absolute bottom-0 left-1/4 size-96 rounded-full bg-primary/5 blur-3xl" />
       </div>
 
-      <div className="w-full max-w-sm space-y-6">
-        <div className="text-center space-y-2">
-          <div className="text-4xl mb-2">🍽️</div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            {t("auth_signupCta")}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {lang === "fr" ? "Sauvegarde tes menus et retrouve ton historique" : "Save your menus and access your history"}
+      <div className="w-full max-w-sm space-y-5">
+        <div className="space-y-3 text-center">
+          <img
+            src="/icon-192x192.png"
+            alt=""
+            className="mx-auto size-14 rounded-2xl shadow-warm"
+          />
+          <h1 className="text-3xl tracking-tight">{t("auth_signupCta")}</h1>
+          <p className="text-sm text-muted-foreground">
+            {lang === "fr"
+              ? "Sauvegarde tes menus et retrouve ton historique"
+              : "Save your menus and access your history"}
           </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {(lang === "fr"
+              ? ["Gratuit", "Sans CB", "Historique"]
+              : ["Free", "No card", "History"]
+            ).map(label => (
+              <span
+                key={label}
+                className="rounded-full bg-card px-3 py-1 text-xs font-bold text-foreground shadow-warm"
+              >
+                {label}
+              </span>
+            ))}
+          </div>
         </div>
 
         <SignUp />

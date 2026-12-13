@@ -51,8 +51,8 @@
   --color-warm: var(--warm);
   --color-warm-foreground: var(--warm-foreground);
 
-  /* ── Éditorial Lumière typography ── */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* ── Table chaude: Fraunces for dishes, Nunito for the interface ── */
+  --font-sans: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Fraunces", "Iowan Old Style", Georgia, "Times New Roman", serif;
 
   /* Overlay surfaces — flip between light & dark */
@@ -65,13 +65,11 @@
 :root {
   --sidebar-width: 16rem;
   --sidebar-width-icon: 3rem;
-  --radius: 0.75rem;
+  --radius: 1.05rem;
 
-  /* ── Warm Light Culinary Theme ── */
-
-  /* ── Éditorial Lumière — terracotta accent ── */
-  --primary: oklch(0.55 0.15 42);
-  --primary-foreground: oklch(1 0 0);
+  /* ── Table chaude — linen, cocoa, terracotta ── */
+  --primary: oklch(0.49 0.145 38);
+  --primary-foreground: oklch(0.99 0.005 85);
   --sidebar-primary: oklch(0.55 0.15 42);
   --sidebar-primary-foreground: oklch(1 0 0);
 
@@ -89,31 +87,31 @@
   --chart-4: oklch(0.55 0.20 18);
   --chart-5: oklch(0.55 0.14 185);
 
-  /* ── Warm cream light palette ── */
-  --background: oklch(0.972 0.008 80);
-  --foreground: oklch(0.18 0.02 40);
+  /* ── Warm linen light palette ── */
+  --background: oklch(0.973 0.014 78);
+  --foreground: oklch(0.29 0.04 45);
 
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.02 40);
+  --card: oklch(0.996 0.005 85);
+  --card-foreground: oklch(0.29 0.04 45);
 
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.02 40);
+  --popover: oklch(0.996 0.005 85);
+  --popover-foreground: oklch(0.29 0.04 45);
 
-  --secondary: oklch(0.94 0.008 70);
-  --secondary-foreground: oklch(0.30 0.02 40);
+  --secondary: oklch(0.945 0.016 72);
+  --secondary-foreground: oklch(0.32 0.04 45);
 
-  --muted: oklch(0.95 0.006 70);
-  --muted-foreground: oklch(0.46 0.02 55);
+  --muted: oklch(0.955 0.014 75);
+  --muted-foreground: oklch(0.42 0.03 48);
 
-  --accent: oklch(0.94 0.018 55);
-  --accent-foreground: oklch(0.18 0.02 40);
+  --accent: oklch(0.94 0.028 55);
+  --accent-foreground: oklch(0.29 0.04 45);
 
-  --destructive: oklch(0.55 0.24 25);
-  --destructive-foreground: oklch(1 0 0);
+  --destructive: oklch(0.5 0.2 25);
+  --destructive-foreground: oklch(0.99 0.005 85);
 
-  --border: oklch(0 0 0 / 10%);
-  --input: oklch(0 0 0 / 12%);
-  --ring: oklch(0.55 0.15 42);
+  --border: oklch(0.45 0.04 48 / 16%);
+  --input: oklch(0.45 0.04 48 / 22%);
+  --ring: oklch(0.49 0.145 38);
 
   --sidebar: oklch(0.97 0.005 70);
   --sidebar-foreground: oklch(0.18 0.02 40);
@@ -122,8 +120,8 @@
   --sidebar-border: oklch(0 0 0 / 8%);
   --sidebar-ring: oklch(0.62 0.14 65);
 
-  --warm: oklch(0.95 0.012 55);
-  --warm-foreground: oklch(0.40 0.06 50);
+  --warm: oklch(0.955 0.02 68);
+  --warm-foreground: oklch(0.4 0.06 48);
 
   /* Overlay surfaces for light */
   --surface-hover: oklch(0 0 0 / 4%);
@@ -135,8 +133,8 @@
 .dark {
   /* ── Premium Dark Culinary Theme ── */
 
-  /* Warm apricot — the hero accent (Éditorial Lumière dark) */
-  --primary: oklch(0.76 0.10 55);
+  /* Warm apricot on espresso */
+  --primary: oklch(0.78 0.11 55);
   --primary-foreground: oklch(0.10 0.015 40);
   --sidebar-primary: oklch(0.76 0.10 55);
   --sidebar-primary-foreground: oklch(0.10 0.015 40);
@@ -210,21 +208,30 @@
   }
   @media (max-width: 767px) {
     body {
-      padding-bottom: calc(5.35rem + env(safe-area-inset-bottom));
+      padding-bottom: calc(6.4rem + env(safe-area-inset-bottom));
     }
   }
-  /* ── Éditorial Lumière: serif display headings ── */
   h1, h2, h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.01em;
+    font-weight: 560;
+    letter-spacing: -0.02em;
   }
-  /* Light mode: subtle warm gradient */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* Light mode: peach wash with a hint of sage */
   :root:not(.dark) body {
     background-image:
       radial-gradient(
-        ellipse 80% 60% at 50% 0%,
-        oklch(0.96 0.012 70 / 80%) 0%,
-        transparent 70%
+        ellipse 90% 48% at 50% -8%,
+        oklch(0.93 0.045 55 / 75%) 0%,
+        transparent 62%
+      ),
+      radial-gradient(
+        ellipse 42% 32% at 100% 0%,
+        oklch(0.93 0.03 145 / 40%) 0%,
+        transparent 55%
       );
     background-attachment: fixed;
   }
@@ -376,6 +383,12 @@
     height: 1.45rem;
     stroke-width: 2.1;
   }
+  .omq-mobile-nav__item:focus-visible,
+  .omq-mobile-nav__create:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: 12px;
+  }
   .omq-mobile-nav__item:active,
   .omq-mobile-nav__create:active {
     transform: scale(.94);
@@ -461,4 +474,58 @@
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Warm elevation used by dish cards, the input sheet and Pro */
+.shadow-warm {
+  box-shadow:
+    0 1px 2px oklch(0.35 0.05 40 / 6%),
+    0 16px 36px -20px oklch(0.35 0.07 40 / 32%);
+}
+
+.shadow-cta {
+  box-shadow: 0 10px 24px -12px color-mix(in oklab, var(--primary) 80%, transparent);
+}
+
+.omq-skeleton {
+  background: linear-gradient(
+    100deg,
+    oklch(0.93 0.014 70) 20%,
+    oklch(0.98 0.01 82) 42%,
+    oklch(0.93 0.014 70) 64%
+  );
+  background-size: 220% 100%;
+  animation: omq-shimmer 1.35s ease-in-out infinite;
+}
+
+.dark .omq-skeleton {
+  background: linear-gradient(
+    100deg,
+    oklch(0.2 0.02 44) 20%,
+    oklch(0.28 0.025 48) 42%,
+    oklch(0.2 0.02 44) 64%
+  );
+  background-size: 220% 100%;
+}
+
+@keyframes omq-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .animate-fade-in-up,
+  .stagger-children > *,
+  .shimmer-gold,
+  .omq-skeleton,
+  .animate-pulse,
+  .animate-bounce {
+    animation: none !important;
+    opacity: 1 !important;
+  }
 }

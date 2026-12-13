@@ -102,42 +102,45 @@ export function HistoryPage() {
           </div>
           <h1 className="text-2xl font-bold text-gold">{t("history_title")}</h1>
           <p className="text-muted-foreground text-sm">
-            {lang === "fr" ? "Retrouve tes anciennes suggestions de menus" : "Find your previous menu suggestions"}
+            {lang === "fr"
+              ? "Retrouve tes anciennes suggestions de menus"
+              : "Find your previous menu suggestions"}
           </p>
         </div>
 
         {/* Loading */}
         {history === undefined && (
-          <div className="text-center py-12">
-            <div className="flex justify-center gap-1.5 mb-3">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="size-2 rounded-full bg-primary/60 animate-pulse"
-                  style={{ animationDelay: `${i * 0.3}s` }}
-                />
-              ))}
-            </div>
-            <p className="text-sm text-muted-foreground">{t("loading")}</p>
+          <div className="space-y-3" role="status" aria-busy="true" aria-label={t("loading")}>
+            {[0, 1, 2].map(i => (
+              <div
+                key={i}
+                className="flex gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-warm"
+              >
+                <div className="omq-skeleton size-12 shrink-0 rounded-xl" />
+                <div className="flex-1 space-y-2">
+                  <div className="omq-skeleton h-4 w-2/3" />
+                  <div className="omq-skeleton h-3 w-1/3" />
+                </div>
+              </div>
+            ))}
           </div>
         )}
 
         {/* Empty state */}
         {history && history.length === 0 && (
-          <div className="text-center py-16 space-y-4">
+          <div className="space-y-4 rounded-[1.6rem] border border-border/70 bg-card px-6 py-14 text-center shadow-warm">
             <div className="text-5xl">🍳</div>
             <div className="space-y-1">
               <p className="font-semibold text-foreground">
                 {lang === "fr" ? "Pas encore d'historique" : "No history yet"}
               </p>
               <p className="text-sm text-muted-foreground">
-                {lang === "fr" ? "Génère tes premiers menus et ils seront sauvegardés ici !" : "Generate your first menus and they'll be saved here!"}
+                {lang === "fr"
+                  ? "Génère tes premiers menus et ils seront sauvegardés ici !"
+                  : "Generate your first menus and they'll be saved here!"}
               </p>
             </div>
-            <Button
-              onClick={() => navigate("/")}
-              className="gap-2 mt-4"
-            >
+            <Button onClick={() => navigate("/")} className="gap-2 mt-4">
               <ChefHat className="size-4" />
               {lang === "fr" ? "Commencer" : "Get started"}
             </Button>
@@ -147,16 +150,20 @@ export function HistoryPage() {
         {/* History entries */}
         {history && history.length > 0 && (
           <div className="space-y-3">
-            {history.map((entry) => {
+            {history.map(entry => {
               const isExpanded = expandedEntry === entry._id;
               let menus: Menu[] = [];
               let images: Record<number, string> = {};
               try {
                 menus = JSON.parse(entry.menus);
-              } catch { /* ignore */ }
+              } catch {
+                /* ignore */
+              }
               try {
                 if (entry.menuImages) images = JSON.parse(entry.menuImages);
-              } catch { /* ignore */ }
+              } catch {
+                /* ignore */
+              }
 
               return (
                 <div
@@ -166,7 +173,9 @@ export function HistoryPage() {
                   {/* Entry header */}
                   <button
                     type="button"
-                    onClick={() => setExpandedEntry(isExpanded ? null : entry._id)}
+                    onClick={() =>
+                      setExpandedEntry(isExpanded ? null : entry._id)
+                    }
                     className="w-full text-left p-4 hover:bg-secondary/30 transition"
                   >
                     <div className="flex items-start gap-3">
@@ -184,7 +193,7 @@ export function HistoryPage() {
 
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-sm leading-tight truncate">
-                          {menus.map((m) => m.name).join(" · ") || "Menus"}
+                          {menus.map(m => m.name).join(" · ") || "Menus"}
                         </p>
                         <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
                           {entry.ingredients}
@@ -238,19 +247,55 @@ export function HistoryPage() {
                             )}
 
                             <div className="p-3 space-y-2">
-                              {menu.type && (() => {
-                                const typeConfig: Record<string, { emoji: string; label: string; bg: string; text: string }> = {
-                                  "peu calorique": { emoji: "🥗", label: lang === "fr" ? "Léger & Régime" : "Light & Diet", bg: "bg-emerald-50 dark:bg-emerald-950/50", text: "text-emerald-700 dark:text-emerald-400" },
-                                  "sport":         { emoji: "💪", label: lang === "fr" ? "Sport & Énergie" : "Sport & Energy", bg: "bg-blue-50 dark:bg-blue-950/50",    text: "text-blue-700 dark:text-blue-400" },
-                                  "gourmande":     { emoji: "🍫", label: lang === "fr" ? "Gourmand" : "Gourmet",        bg: "bg-amber-50 dark:bg-amber-950/50",   text: "text-amber-700 dark:text-amber-400" },
-                                };
-                                const info = typeConfig[(menu.type as string).toLowerCase()];
-                                return info ? (
-                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${info.bg} ${info.text}`}>
-                                    {info.emoji} {info.label}
-                                  </span>
-                                ) : null;
-                              })()}
+                              {menu.type &&
+                                (() => {
+                                  const typeConfig: Record<
+                                    string,
+                                    {
+                                      emoji: string;
+                                      label: string;
+                                      bg: string;
+                                      text: string;
+                                    }
+                                  > = {
+                                    "peu calorique": {
+                                      emoji: "🥗",
+                                      label:
+                                        lang === "fr"
+                                          ? "Léger & Régime"
+                                          : "Light & Diet",
+                                      bg: "bg-emerald-50 dark:bg-emerald-950/50",
+                                      text: "text-emerald-700 dark:text-emerald-400",
+                                    },
+                                    sport: {
+                                      emoji: "💪",
+                                      label:
+                                        lang === "fr"
+                                          ? "Sport & Énergie"
+                                          : "Sport & Energy",
+                                      bg: "bg-blue-50 dark:bg-blue-950/50",
+                                      text: "text-blue-700 dark:text-blue-400",
+                                    },
+                                    gourmande: {
+                                      emoji: "🍫",
+                                      label:
+                                        lang === "fr" ? "Gourmand" : "Gourmet",
+                                      bg: "bg-amber-50 dark:bg-amber-950/50",
+                                      text: "text-amber-700 dark:text-amber-400",
+                                    },
+                                  };
+                                  const info =
+                                    typeConfig[
+                                      (menu.type as string).toLowerCase()
+                                    ];
+                                  return info ? (
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${info.bg} ${info.text}`}
+                                    >
+                                      {info.emoji} {info.label}
+                                    </span>
+                                  ) : null;
+                                })()}
                               <h4 className="font-bold text-sm">{menu.name}</h4>
                               <p className="text-xs text-muted-foreground leading-relaxed">
                                 {menu.description}
@@ -261,23 +306,34 @@ export function HistoryPage() {
                                   <Clock className="size-2.5 text-chart-3" />
                                   {menu.cookingTime}
                                 </span>
-                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary ${difficultyColor}`}>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary ${difficultyColor}`}
+                                >
                                   <Flame className="size-2.5" />
                                   {menu.difficulty}
                                 </span>
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary">
                                   <Users className="size-2.5 text-chart-5" />
-                                  {menu.servings} {lang === "fr" ? "pers." : "serv."}
+                                  {menu.servings}{" "}
+                                  {lang === "fr" ? "pers." : "serv."}
                                 </span>
                               </div>
 
                               {isMenuExpanded && (
                                 <div className="space-y-3 pt-2 border-t border-surface-border">
                                   <div>
-                                    <h5 className="text-xs font-bold mb-1">🥕 {lang === "fr" ? "Ingrédients" : "Ingredients"}</h5>
+                                    <h5 className="text-xs font-bold mb-1">
+                                      🥕{" "}
+                                      {lang === "fr"
+                                        ? "Ingrédients"
+                                        : "Ingredients"}
+                                    </h5>
                                     <ul className="space-y-0.5">
-                                      {menu.ingredients.map((ing) => (
-                                        <li key={ing} className="text-xs text-muted-foreground flex items-start gap-1.5">
+                                      {menu.ingredients.map(ing => (
+                                        <li
+                                          key={ing}
+                                          className="text-xs text-muted-foreground flex items-start gap-1.5"
+                                        >
                                           <span className="text-primary mt-1 size-1 rounded-full bg-primary shrink-0" />
                                           {ing}
                                         </li>
@@ -285,14 +341,24 @@ export function HistoryPage() {
                                     </ul>
                                   </div>
                                   <div>
-                                    <h5 className="text-xs font-bold mb-1">📝 {lang === "fr" ? "Préparation" : "Instructions"}</h5>
+                                    <h5 className="text-xs font-bold mb-1">
+                                      📝{" "}
+                                      {lang === "fr"
+                                        ? "Préparation"
+                                        : "Instructions"}
+                                    </h5>
                                     <ol className="space-y-1">
                                       {menu.steps.map((step, i) => (
-                                        <li key={step} className="flex items-start gap-2 text-xs">
+                                        <li
+                                          key={step}
+                                          className="flex items-start gap-2 text-xs"
+                                        >
                                           <span className="shrink-0 size-5 rounded-full bg-primary/10 text-primary font-bold text-[10px] flex items-center justify-center mt-0.5">
                                             {i + 1}
                                           </span>
-                                          <span className="text-muted-foreground leading-relaxed">{step}</span>
+                                          <span className="text-muted-foreground leading-relaxed">
+                                            {step}
+                                          </span>
                                         </li>
                                       ))}
                                     </ol>
@@ -301,12 +367,19 @@ export function HistoryPage() {
                                     <div className="bg-chart-2/10 rounded-lg p-2">
                                       <h5 className="text-xs font-bold flex items-center gap-1 text-chart-2 mb-1">
                                         <ShoppingCart className="size-3" />
-                                        {lang === "fr" ? "Pour aller plus loin" : "Go further"}
+                                        {lang === "fr"
+                                          ? "Pour aller plus loin"
+                                          : "Go further"}
                                       </h5>
                                       <ul className="space-y-0.5">
-                                        {menu.extras.map((extra) => (
-                                          <li key={extra} className="text-xs text-muted-foreground flex items-start gap-1">
-                                            <span className="text-chart-2">+</span>
+                                        {menu.extras.map(extra => (
+                                          <li
+                                            key={extra}
+                                            className="text-xs text-muted-foreground flex items-start gap-1"
+                                          >
+                                            <span className="text-chart-2">
+                                              +
+                                            </span>
                                             {extra}
                                           </li>
                                         ))}
@@ -318,13 +391,25 @@ export function HistoryPage() {
 
                               <button
                                 type="button"
-                                onClick={() => setExpandedMenu(isMenuExpanded ? null : menuKey)}
+                                onClick={() =>
+                                  setExpandedMenu(
+                                    isMenuExpanded ? null : menuKey,
+                                  )
+                                }
                                 className="w-full flex items-center justify-center gap-1 py-1 text-xs font-semibold text-primary hover:text-primary/80 transition"
                               >
                                 {isMenuExpanded ? (
-                                  <>{lang === "fr" ? "Masquer" : "Hide"} <ChevronUp className="size-3" /></>
+                                  <>
+                                    {lang === "fr" ? "Masquer" : "Hide"}{" "}
+                                    <ChevronUp className="size-3" />
+                                  </>
                                 ) : (
-                                  <>{lang === "fr" ? "Voir la recette" : "View recipe"} <ChevronDown className="size-3" /></>
+                                  <>
+                                    {lang === "fr"
+                                      ? "Voir la recette"
+                                      : "View recipe"}{" "}
+                                    <ChevronDown className="size-3" />
+                                  </>
                                 )}
                               </button>
                             </div>
@@ -341,8 +426,12 @@ export function HistoryPage() {
                       >
                         <Trash2 className="size-3.5" />
                         {deletingId === entry._id
-                          ? (lang === "fr" ? "Suppression…" : "Deleting…")
-                          : (lang === "fr" ? "Supprimer de l'historique" : "Delete from history")}
+                          ? lang === "fr"
+                            ? "Suppression…"
+                            : "Deleting…"
+                          : lang === "fr"
+                            ? "Supprimer de l'historique"
+                            : "Delete from history"}
                       </Button>
                     </div>
                   )}

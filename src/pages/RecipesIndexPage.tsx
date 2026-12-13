@@ -1,19 +1,22 @@
 import { useQuery } from "convex/react";
-import { Link } from "react-router-dom";
-import { api } from "../../convex/_generated/api";
-import { ArrowLeft, Clock, ChefHat, Sparkles } from "lucide-react";
+import { ArrowLeft, ChefHat, Clock, Sparkles } from "lucide-react";
 import { useEffect } from "react";
+import { Link } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { api } from "../../convex/_generated/api";
 
 export function RecipesIndexPage() {
   const { t, lang } = useLanguage();
   const recipes = useQuery(api.publicRecipes.listRecent, { limit: 100 });
 
   useEffect(() => {
-    document.title = lang === "fr"
-      ? "Toutes les recettes IA — On Mange Quoi ?"
-      : "All AI recipes — What do we eat?";
-    return () => { document.title = lang === "fr" ? "On Mange Quoi ?" : "What do we eat?"; };
+    document.title =
+      lang === "fr"
+        ? "Toutes les recettes IA — On Mange Quoi ?"
+        : "All AI recipes — What do we eat?";
+    return () => {
+      document.title = lang === "fr" ? "On Mange Quoi ?" : "What do we eat?";
+    };
   }, [lang]);
 
   return (
@@ -21,12 +24,21 @@ export function RecipesIndexPage() {
       {/* Header */}
       <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-xl border-b border-surface-border">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-3">
-          <Link to="/" className="text-muted-foreground hover:text-foreground transition">
+          <Link
+            to="/"
+            className="text-muted-foreground hover:text-foreground transition"
+          >
             <ArrowLeft className="size-5" />
           </Link>
           <Link to="/" className="flex items-center gap-2">
-            <img src="/icon-192x192.png" alt={t("appName")} className="size-7 rounded-lg" />
-            <span className="font-bold text-foreground text-sm">{t("appName")}</span>
+            <img
+              src="/icon-192x192.png"
+              alt={t("appName")}
+              className="size-7 rounded-lg"
+            />
+            <span className="font-bold text-foreground text-sm">
+              {t("appName")}
+            </span>
           </Link>
         </div>
       </header>
@@ -44,29 +56,51 @@ export function RecipesIndexPage() {
         </div>
 
         {recipes === undefined ? (
-          <div className="text-center text-muted-foreground animate-pulse py-12">
-            {lang === "fr" ? "Chargement des recettes…" : "Loading recipes…"}
+          <div
+            className="grid gap-4 sm:grid-cols-2"
+            role="status"
+            aria-busy="true"
+            aria-label={
+              lang === "fr" ? "Chargement des recettes…" : "Loading recipes…"
+            }
+          >
+            {[0, 1, 2, 3].map(i => (
+              <div
+                key={i}
+                className="overflow-hidden rounded-[1.4rem] border border-border/70 bg-card shadow-warm"
+              >
+                <div className="omq-skeleton aspect-[16/10] rounded-none" />
+                <div className="space-y-2 p-4">
+                  <div className="omq-skeleton h-5 w-2/3" />
+                  <div className="omq-skeleton h-3 w-full" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : recipes.length === 0 ? (
           <div className="text-center py-12 space-y-4">
             <Sparkles className="size-12 text-primary mx-auto" />
             <p className="text-muted-foreground">
-              {lang === "fr" ? "Les premières recettes arrivent bientôt !" : "First recipes coming soon!"}
+              {lang === "fr"
+                ? "Les premières recettes arrivent bientôt !"
+                : "First recipes coming soon!"}
             </p>
             <Link
               to="/"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition text-sm"
             >
-              {lang === "fr" ? "Générer ma première recette →" : "Generate my first recipe →"}
+              {lang === "fr"
+                ? "Générer ma première recette →"
+                : "Generate my first recipe →"}
             </Link>
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
-            {recipes.map((r) => (
+            {recipes.map(r => (
               <Link
                 key={r._id}
                 to={`/recette/${r.slug}`}
-                className="group rounded-2xl border border-surface-border bg-card overflow-hidden hover:border-primary/30 transition"
+                className="group overflow-hidden rounded-[1.4rem] border border-border/70 bg-card shadow-warm transition hover:-translate-y-0.5 hover:border-primary/30"
               >
                 <div className="aspect-[16/10] bg-muted overflow-hidden">
                   {r.imageUrl ? (
@@ -86,7 +120,9 @@ export function RecipesIndexPage() {
                   <h2 className="font-bold text-foreground group-hover:text-primary transition line-clamp-2">
                     {r.name}
                   </h2>
-                  <p className="text-sm text-muted-foreground line-clamp-2">{r.description}</p>
+                  <p className="text-sm text-muted-foreground line-clamp-2">
+                    {r.description}
+                  </p>
                   <div className="flex items-center gap-3 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1">
                       <Clock className="size-3" /> {r.cookingTime}
@@ -103,7 +139,9 @@ export function RecipesIndexPage() {
 
         <section className="rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 border border-primary/20 p-6 text-center space-y-3">
           <h3 className="text-lg font-bold text-foreground">
-            {lang === "fr" ? "Envie d'une recette sur-mesure ?" : "Want a custom recipe?"}
+            {lang === "fr"
+              ? "Envie d'une recette sur-mesure ?"
+              : "Want a custom recipe?"}
           </h3>
           <p className="text-muted-foreground text-sm">
             {lang === "fr"
