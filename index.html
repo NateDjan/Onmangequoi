@@ -137,8 +137,8 @@
 
     <!-- Preload hero image (above-the-fold critical resource) -->
     <link rel="preload" as="image" href="/hero-default.webp" fetchpriority="high"
-          imagesrcset="/hero-default-400.webp 400w, /hero-default.webp 800w"
-          imagesizes="(max-width: 480px) 400px, 800px" />
+          imagesrcset="/hero-default-400.webp 400w, /hero-default.webp 720w"
+          imagesizes="(max-width: 1023px) 100vw, 60vw" />
 
     <!-- Google AdSense: intentionally NOT loaded on the app shell.
          AdSense policy forbids ads on tool/utility screens without publisher
@@ -169,19 +169,19 @@
               <div style="position:relative;overflow:hidden;min-height:70vh;background:#100e0c">
                 <picture>
                   <source
-                    srcset="/hero-default-400.webp 400w, /hero-default.webp 800w"
-                    sizes="(max-width:480px) 400px, 800px"
+                    srcset="/hero-default-400.webp 400w, /hero-default.webp 720w"
+                    sizes="(max-width:1023px) 100vw, 60vw"
                     type="image/webp" />
                   <img
                     src="/hero-default.jpg"
                     alt="On mange quoi ? — Menu du jour"
-                    width="800" height="600"
+                    width="720" height="1280"
                     fetchpriority="high"
                     decoding="async"
-                    style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 40%" />
+                    style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 42%" />
                 </picture>
-                <!-- Gradient overlay -->
-                <div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(0,0,0,.20) 0%,rgba(0,0,0,.30) 50%,rgba(0,0,0,.80) 100%)"></div>
+                <!-- Scrim only behind the title, so the food stays vivid -->
+                <div style="position:absolute;left:0;right:0;bottom:0;height:58%;background:linear-gradient(to top,rgba(0,0,0,.82) 0%,rgba(0,0,0,.38) 46%,transparent 100%)"></div>
                 <!-- Title + subtitle -->
                 <div style="position:absolute;bottom:0;left:0;right:0;padding:1.5rem 1.25rem 2rem;text-align:left">
                   <p style="margin:0 0 .5rem;font-family:'Outfit',sans-serif;font-size:.72rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:rgba(255,255,255,.75)">On mange quoi&nbsp;?</p>

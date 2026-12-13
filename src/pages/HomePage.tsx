@@ -1736,19 +1736,18 @@ function InputSection({
             /* Default hero — self-hosted WebP, already preloaded by <link rel=preload> */
             <picture>
               <source
-                srcSet="/hero-default-400.webp 400w, /hero-default.webp 800w"
-                sizes="(max-width: 480px) 400px, 800px"
+                srcSet="/hero-default-400.webp 400w, /hero-default.webp 720w"
+                sizes="(max-width: 1023px) 100vw, 60vw"
                 type="image/webp"
               />
               <img
                 src="/hero-default.jpg"
                 alt="Menu du jour"
-                width={800}
-                height={600}
+                width={720}
+                height={1280}
                 fetchPriority="high"
                 decoding="async"
-                className="absolute inset-0 h-full w-full object-cover"
-                style={{ objectPosition: "center 40%" }}
+                className="absolute inset-0 h-full w-full object-cover object-[center_42%] lg:object-[center_30%]"
               />
             </picture>
           ) : (
@@ -1758,11 +1757,10 @@ function InputSection({
               alt={heroDishName ?? "Menu du jour"}
               fetchPriority="high"
               decoding="async"
-              className="absolute inset-0 h-full w-full object-cover"
-              style={{ objectPosition: "center 40%" }}
+              className="absolute inset-0 h-full w-full object-cover object-[center_42%] lg:object-[center_30%]"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/10 to-black/80" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
           <div className="relative z-10 flex min-h-[calc(100svh-3.5rem)] flex-col justify-end px-5 pb-28 pt-10 lg:min-h-full lg:pb-12">
             <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-white/75">
               {t("appName")}
