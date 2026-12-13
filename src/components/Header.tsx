@@ -28,7 +28,7 @@ export function Header() {
 
   return (
     <header
-      className="sticky top-0 z-50 border-b border-border/50 backdrop-blur-xl bg-background/85"
+      className="omq-topbar sticky top-0 z-50 border-b backdrop-blur-xl"
       data-noads="true"
     >
       <div className="container">

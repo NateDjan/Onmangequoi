@@ -6,7 +6,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 export function SignupPage() {
   const { t, lang } = useLanguage();
   return (
-    <div className="flex-1 flex items-center justify-center p-4 relative">
+    <div className="relative flex flex-1 items-center justify-center bg-[#100e0c] p-4 text-white">
       <div className="absolute inset-0 -z-10 overflow-hidden">
         <div className="absolute top-0 right-1/4 size-96 rounded-full bg-primary/10 blur-3xl" />
         <div className="absolute bottom-0 left-1/4 size-96 rounded-full bg-primary/5 blur-3xl" />
@@ -19,8 +19,10 @@ export function SignupPage() {
             alt=""
             className="mx-auto size-14 rounded-2xl shadow-warm"
           />
-          <h1 className="text-3xl tracking-tight">{t("auth_signupCta")}</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-4xl tracking-tight text-white">
+            {t("auth_signupCta")}
+          </h1>
+          <p className="text-sm text-white/70">
             {lang === "fr"
               ? "Sauvegarde tes menus et retrouve ton historique"
               : "Save your menus and access your history"}

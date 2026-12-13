@@ -169,7 +169,7 @@ export function LoginPage() {
   // ─── OTP verification step ───────────────────────────────────────────
   if (awaitingOtp) {
     return (
-      <div className="flex-1 flex items-center justify-center p-4 relative">
+      <div className="relative flex flex-1 items-center justify-center bg-[#100e0c] p-4 text-white">
         <div className="absolute inset-0 -z-10 overflow-hidden">
           <div className="absolute top-0 left-1/4 size-96 rounded-full bg-primary/10 blur-3xl" />
           <div className="absolute bottom-0 right-1/4 size-96 rounded-full bg-primary/5 blur-3xl" />
@@ -264,7 +264,7 @@ export function LoginPage() {
 
   // ─── Main login / sign-up form ────────────────────────────────────────
   return (
-    <div className="flex-1 flex items-center justify-center p-4 relative">
+    <div className="relative flex flex-1 items-center justify-center bg-[#100e0c] p-4 text-white">
       <div className="absolute inset-0 -z-10 overflow-hidden">
         <div className="absolute top-0 left-1/4 size-96 rounded-full bg-primary/10 blur-3xl" />
         <div className="absolute bottom-0 right-1/4 size-96 rounded-full bg-primary/5 blur-3xl" />

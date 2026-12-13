@@ -681,7 +681,7 @@ export function LoadingSection({
             key={i}
             className="overflow-hidden rounded-[1.6rem] border border-border/70 bg-card shadow-warm"
           >
-            <div className="omq-skeleton h-40 w-full rounded-none" />
+            <div className="omq-skeleton h-72 w-full rounded-none" />
             <div className="space-y-2.5 p-4">
               <div className="omq-skeleton h-5 w-2/3" />
               <div className="omq-skeleton h-3 w-full" />
@@ -753,8 +753,8 @@ export function ResultsSection({
   }
 
   return (
-    <div className="flex-1 px-4 py-8 md:py-12">
-      <div className="mx-auto max-w-lg space-y-6 lg:max-w-5xl stagger-children">
+    <div className="flex-1 px-4 py-6 md:py-10">
+      <div className="mx-auto w-full max-w-6xl space-y-6">
         {/* Header */}
         <div className="space-y-1 text-center">
           {isWeekly ? (
@@ -778,7 +778,7 @@ export function ResultsSection({
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
                 {lang === "fr" ? "Avec ce que tu as" : "With what you have"}
               </p>
-              <h2 className="text-3xl text-foreground">
+              <h2 className="text-4xl text-foreground sm:text-5xl">
                 {lang === "fr"
                   ? "Voilà mes suggestions"
                   : "Here are my suggestions"}
@@ -850,7 +850,7 @@ export function ResultsSection({
         <div
           className={
             !isWeekly && expandedMenu === null
-              ? "grid gap-4 md:grid-cols-2"
+              ? "omq-deck"
               : "mx-auto max-w-lg space-y-4"
           }
         >
@@ -959,6 +959,11 @@ export function MenuCard({
   const [imgError, setImgError] = useState(false);
   const [imgSrc, setImgSrc] = useState<string | undefined>(imageUrl);
   const [shareCopied, setShareCopied] = useState(false);
+  const [stepMode, setStepMode] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [checkedIngredients, setCheckedIngredients] = useState<
+    Record<number, boolean>
+  >({});
   const { lang } = useLanguage();
   const retryCountRef = React.useRef(0);
 
@@ -1097,7 +1102,7 @@ export function MenuCard({
   return (
     <article className="card-premium overflow-hidden rounded-[1.6rem] border border-border/70 bg-card shadow-warm">
       {/* Image */}
-      <div className="relative aspect-[4/3] overflow-hidden bg-muted sm:aspect-[16/10]">
+      <div className="relative aspect-[3/4] overflow-hidden bg-muted">
         {imgSrc && !imgError && (
           <img
             src={imgSrc}
@@ -1183,17 +1188,15 @@ export function MenuCard({
             <path d="M8 16H3v5" />
           </svg>
         </button>
-      </div>
-
-      {/* Content */}
-      <div className="space-y-3 p-4 sm:p-5">
-        <div>
-          <h3 className="text-xl leading-tight">{menu.name}</h3>
-          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-black via-black/45 to-transparent px-4 pb-14 pt-24 text-white">
+          <h3 className="text-[1.7rem] leading-[1.02]">{menu.name}</h3>
+          <p className="mt-1.5 line-clamp-2 text-sm text-white/80">
             {menu.description}
           </p>
         </div>
+      </div>
 
+      <div className="relative z-[2] -mt-8 space-y-3 rounded-t-[1.4rem] bg-card/90 p-4 backdrop-blur-xl sm:p-5">
         {/* Meta badges */}
         <div className="flex flex-wrap gap-2 text-xs font-medium">
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary">
@@ -1226,14 +1229,31 @@ export function MenuCard({
                 <span className="text-base">🥕</span>{" "}
                 {lang === "fr" ? "Ingrédients" : "Ingredients"}
               </h4>
-              <ul className="space-y-1">
-                {menu.ingredients.map(ing => (
-                  <li
-                    key={ing}
-                    className="text-sm text-muted-foreground flex items-start gap-2"
-                  >
-                    <span className="text-primary mt-1.5 size-1.5 rounded-full bg-primary shrink-0" />
-                    {ing}
+              <ul className="space-y-1.5">
+                {menu.ingredients.map((ing, ingredientIndex) => (
+                  <li key={`${ing}-${ingredientIndex}`}>
+                    <label className="flex items-start gap-2.5 text-sm text-foreground">
+                      <input
+                        type="checkbox"
+                        className="mt-1 size-4 accent-[var(--primary)]"
+                        checked={!!checkedIngredients[ingredientIndex]}
+                        onChange={() =>
+                          setCheckedIngredients(current => ({
+                            ...current,
+                            [ingredientIndex]: !current[ingredientIndex],
+                          }))
+                        }
+                      />
+                      <span
+                        className={
+                          checkedIngredients[ingredientIndex]
+                            ? "text-muted-foreground line-through"
+                            : ""
+                        }
+                      >
+                        {ing}
+                      </span>
+                    </label>
                   </li>
                 ))}
               </ul>
@@ -1241,22 +1261,67 @@ export function MenuCard({
 
             {/* Steps */}
             <div>
-              <h4 className="text-sm font-bold flex items-center gap-1.5 mb-2">
-                <span className="text-base">📝</span>{" "}
-                {lang === "fr" ? "Préparation" : "Instructions"}
-              </h4>
-              <ol className="space-y-2">
-                {menu.steps.map((step, i) => (
-                  <li key={step} className="flex items-start gap-3 text-sm">
-                    <span className="shrink-0 size-6 rounded-full bg-primary/10 text-primary font-bold text-xs flex items-center justify-center mt-0.5">
-                      {i + 1}
-                    </span>
-                    <span className="text-muted-foreground leading-relaxed">
-                      {step}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h4 className="text-sm font-bold flex items-center gap-1.5">
+                  <span className="text-base">📝</span>{" "}
+                  {lang === "fr" ? "Préparation" : "Instructions"}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setStepMode(value => !value)}
+                  className="h-9 rounded-full bg-primary/10 px-3 text-xs font-bold text-primary"
+                >
+                  {stepMode
+                    ? lang === "fr"
+                      ? "Tout voir"
+                      : "See all"
+                    : lang === "fr"
+                      ? "Pas à pas"
+                      : "Step by step"}
+                </button>
+              </div>
+              {stepMode ? (
+                <div className="space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                    {lang === "fr" ? "Étape" : "Step"} {stepIndex + 1} /{" "}
+                    {menu.steps.length}
+                  </p>
+                  <p className="text-base leading-relaxed text-foreground">
+                    {menu.steps[stepIndex]}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={stepIndex === 0}
+                      onClick={() => setStepIndex(index => index - 1)}
+                      className="h-11 flex-1 rounded-full border border-border text-sm font-bold disabled:opacity-40"
+                    >
+                      {lang === "fr" ? "Précédent" : "Previous"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={stepIndex >= menu.steps.length - 1}
+                      onClick={() => setStepIndex(index => index + 1)}
+                      className="h-11 flex-1 rounded-full bg-primary text-sm font-bold text-primary-foreground disabled:opacity-40"
+                    >
+                      {lang === "fr" ? "Suivant" : "Next"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <ol className="space-y-2">
+                  {menu.steps.map((step, i) => (
+                    <li key={step} className="flex items-start gap-3 text-sm">
+                      <span className="shrink-0 size-6 rounded-full bg-primary/10 text-primary font-bold text-xs flex items-center justify-center mt-0.5">
+                        {i + 1}
+                      </span>
+                      <span className="text-muted-foreground leading-relaxed">
+                        {step}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
 
             {/* Extras — optional ingredients to buy (with Amazon affiliate links) */}

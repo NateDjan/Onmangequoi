@@ -122,13 +122,13 @@ export function PricingPage() {
   ];
 
   return (
-    <div className="flex-1 flex flex-col items-center px-4 py-6 md:py-10">
+    <div className="flex flex-1 flex-col items-center bg-[#100e0c] px-4 py-8 text-[#f6f1e8] md:py-12">
       <div className="w-full max-w-lg space-y-8">
         {/* Back */}
         <button
           type="button"
           onClick={() => navigate("/")}
-          className="flex items-center gap-1.5 text-sm font-medium text-primary hover:text-primary/80 transition"
+          className="flex items-center gap-1.5 text-sm font-semibold text-white/80 transition hover:text-white"
         >
           <ArrowLeft className="size-4" />
           {t("back")}
@@ -142,8 +142,10 @@ export function PricingPage() {
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
             {lang === "fr" ? "Cuisine sans compter" : "Cook without counting"}
           </p>
-          <h1 className="text-3xl text-foreground">{t("pricing_title")}</h1>
-          <p className="mx-auto max-w-sm text-muted-foreground">
+          <h1 className="text-5xl leading-[0.95] text-white">
+            {t("pricing_title")}
+          </h1>
+          <p className="mx-auto max-w-sm text-white/70">
             {t("pricing_subtitle")}
           </p>
         </div>

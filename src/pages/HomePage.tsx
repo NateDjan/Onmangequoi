@@ -552,8 +552,10 @@ export function HomePage() {
   const handleTextareaChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       setIngredients(e.target.value);
-      e.target.style.height = "auto";
-      e.target.style.height = `${e.target.scrollHeight}px`;
+      if (e.target?.style) {
+        e.target.style.height = "auto";
+        e.target.style.height = `${e.target.scrollHeight}px`;
+      }
     },
     [],
   );
@@ -1665,6 +1667,11 @@ function InputSection({
     heroImage?.pillar,
   ]);
 
+  useEffect(() => {
+    if (!error) return;
+    document.getElementById("composer")?.scrollIntoView({ block: "start" });
+  }, [error]);
+
   // Live query wins; while it loads, use today's cached image instead of the default.
   const resolved = heroImage?.imageUrl ? heroImage : cachedHero;
   const heroSrc = resolved?.imageUrl ?? FALLBACK_HERO;
@@ -1675,16 +1682,55 @@ function InputSection({
   // Flag: is the hero still the local default (= preloaded by <link rel=preload>)?
   const isDefaultHero = !resolved?.imageUrl;
 
+  const ingredientTokens = ingredients
+    .split(/[,;\n]/)
+    .map(part => part.trim())
+    .filter(Boolean);
+
+  const commitIngredients = (next: string) => {
+    const el = textareaRef.current ?? document.createElement("textarea");
+    el.value = next;
+    onIngredientsChange({
+      target: el,
+    } as React.ChangeEvent<HTMLTextAreaElement>);
+  };
+
+  const quickAdds =
+    lang === "fr"
+      ? [
+          "Tomates",
+          "Œufs",
+          "Pâtes",
+          "Poulet",
+          "Riz",
+          "Fromage",
+          "Oignons",
+          "Courgettes",
+        ]
+      : [
+          "Tomatoes",
+          "Eggs",
+          "Pasta",
+          "Chicken",
+          "Rice",
+          "Cheese",
+          "Onions",
+          "Zucchini",
+        ];
+
+  const openComposer = (mode: "photo" | "ticket" | "liste") => {
+    setInputMode(mode);
+    document
+      .getElementById("composer")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
-    <div
-      id="ingredients"
-      className="flex-1 flex flex-col items-center scroll-mt-20 px-4 py-5 md:py-10 animate-fade-in-up"
-    >
-      <div className="w-full max-w-md lg:max-w-6xl space-y-0 lg:grid lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:items-start">
-        {/* Hero — food photo with soft overlay + cream badge (maquette 1) */}
+    <div id="ingredients" className="flex-1 w-full">
+      <div className="lg:grid lg:min-h-[calc(100dvh-3.5rem)] lg:grid-cols-[1.2fr_0.8fr]">
         <div
-          className="relative h-[248px] overflow-hidden rounded-[1.85rem] shadow-warm ring-1 ring-black/10 lg:h-[460px]"
-          style={{ backgroundColor: "#1a0f0a" }}
+          className="relative min-h-[calc(100svh-3.5rem)] overflow-hidden lg:sticky lg:top-14 lg:min-h-[calc(100dvh-3.5rem)] lg:h-[calc(100dvh-3.5rem)]"
+          style={{ backgroundColor: "#100e0c" }}
         >
           {isDefaultHero ? (
             /* Default hero — self-hosted WebP, already preloaded by <link rel=preload> */
@@ -1701,7 +1747,7 @@ function InputSection({
                 height={600}
                 fetchPriority="high"
                 decoding="async"
-                className="w-full h-full object-cover"
+                className="absolute inset-0 h-full w-full object-cover"
                 style={{ objectPosition: "center 40%" }}
               />
             </picture>
@@ -1712,49 +1758,46 @@ function InputSection({
               alt={heroDishName ?? "Menu du jour"}
               fetchPriority="high"
               decoding="async"
-              className="w-full h-full object-cover"
+              className="absolute inset-0 h-full w-full object-cover"
               style={{ objectPosition: "center 40%" }}
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/20 to-black/75" />
-          <div className="absolute left-3 top-3 rounded-full bg-[#fdf9f3]/95 px-2.5 py-1 text-[11px] font-bold text-emerald-900 shadow-sm">
-            {lang === "fr" ? "Anti-gaspi" : "Less waste"}
-          </div>
-          {/* Daily dish badge — cream pill (Éditorial Lumière) */}
-          {heroDishName && (
-            <div className="absolute top-3 right-3 flex items-center gap-1 rounded-full border border-white/50 bg-[#fdf9f3]/95 px-3 py-1.5 shadow-sm backdrop-blur-sm">
-              <span className="text-[10px] font-semibold text-primary uppercase tracking-[0.04em]">
-                Menu du jour
-                {heroPillar
-                  ? ` · ${heroPillar.emoji} ${lang === "fr" ? heroPillar.fr : heroPillar.en}`
-                  : ""}
-              </span>
-            </div>
-          )}
-          {/* Caption raised so dish name stays above the overlapping form card on mobile */}
-          <div className="absolute bottom-0 inset-x-0 px-5 pt-5 pb-8 lg:pb-6 text-center">
-            <h1 className="text-[2rem] font-semibold tracking-tight text-[#fdf9f3] drop-shadow-lg md:text-4xl">
+          <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/10 to-black/80" />
+          <div className="relative z-10 flex min-h-[calc(100svh-3.5rem)] flex-col justify-end px-5 pb-28 pt-10 lg:min-h-full lg:pb-12">
+            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-white/75">
               {t("appName")}
+              {heroDishName ? ` · ${heroDishName}` : ""}
+              {heroPillar
+                ? ` · ${lang === "fr" ? heroPillar.fr : heroPillar.en}`
+                : ""}
+            </p>
+            <h1 className="mt-3 max-w-[15rem] text-[2.7rem] leading-[0.92] text-white drop-shadow-lg sm:max-w-lg sm:text-6xl">
+              {lang === "fr"
+                ? "Qu'est-ce qu'il y a dans ton frigo ?"
+                : "What's in your fridge?"}
             </h1>
-            {heroDishName ? (
-              <p
-                className="text-white/95 text-sm mt-1.5 drop-shadow font-medium italic"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                ✨ {heroDishName}
-              </p>
-            ) : (
-              <p className="text-white/85 text-sm mt-1.5 drop-shadow">
-                {lang === "fr"
-                  ? "Photo du frigo, ticket de caisse ou dis-moi tes ingrédients"
-                  : "Fridge photo, grocery receipt, or tell me your ingredients"}
-              </p>
-            )}
+            <button
+              type="button"
+              onClick={() => openComposer("photo")}
+              className="mt-7 inline-flex h-14 w-full max-w-sm items-center justify-center rounded-full bg-white text-base font-extrabold text-[#14110f] shadow-[0_16px_40px_rgba(0,0,0,0.35)]"
+            >
+              {lang === "fr" ? "Montrer mon frigo" : "Show my fridge"}
+            </button>
+            <div className="mt-4 flex gap-5 text-sm font-semibold text-white/85">
+              <button type="button" onClick={() => openComposer("ticket")}>
+                {lang === "fr" ? "J'ai un ticket" : "I have a receipt"}
+              </button>
+              <button type="button" onClick={() => openComposer("liste")}>
+                {lang === "fr" ? "J'écris une liste" : "I'll type a list"}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Form card — overlaps hero on mobile, side-by-side on desktop */}
-        <div className="relative z-10 -mt-7 space-y-4 rounded-[1.75rem] border border-border/80 bg-card p-4 shadow-warm sm:p-5 lg:mt-0 lg:p-6">
+        <div
+          id="composer"
+          className="relative z-10 scroll-mt-20 space-y-4 bg-card px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+        >
           <div
             className="grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1"
             role="tablist"
@@ -1844,7 +1887,7 @@ function InputSection({
                     <img
                       src={photo.previewUrl}
                       alt={photo.label}
-                      className="w-full h-full object-cover"
+                      className="absolute inset-0 h-full w-full object-cover"
                     />
                     <div className="absolute bottom-0 inset-x-0 bg-black/60 px-1.5 py-0.5 text-center">
                       <span className="text-[10px] font-semibold text-white">
@@ -1919,13 +1962,58 @@ function InputSection({
                   ? "Ou écris ce que tu as"
                   : "Or type what you have"}
             </label>
+            {ingredientTokens.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {ingredientTokens.map((token, index) => (
+                  <button
+                    key={`${token}-${index}`}
+                    type="button"
+                    onClick={() =>
+                      commitIngredients(
+                        ingredientTokens
+                          .filter((_, i) => i !== index)
+                          .join(", "),
+                      )
+                    }
+                    className="inline-flex h-9 items-center gap-1 rounded-full bg-[#14110f] px-3 text-sm font-semibold text-white"
+                  >
+                    {token}
+                    <X className="size-3.5" aria-hidden="true" />
+                    <span className="sr-only">
+                      {lang === "fr" ? "Retirer" : "Remove"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {quickAdds
+                .filter(
+                  name =>
+                    !ingredientTokens.some(
+                      token => token.toLowerCase() === name.toLowerCase(),
+                    ),
+                )
+                .map(name => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() =>
+                      commitIngredients([...ingredientTokens, name].join(", "))
+                    }
+                    className="h-9 shrink-0 rounded-full border border-border bg-background px-3 text-sm font-semibold"
+                  >
+                    + {name}
+                  </button>
+                ))}
+            </div>
             <textarea
               ref={textareaRef}
               id="ingredients"
               value={ingredients}
               onChange={onIngredientsChange}
               placeholder={t("inputPlaceholder")}
-              rows={inputMode === "liste" ? 5 : 3}
+              rows={inputMode === "liste" ? 4 : 2}
               className="w-full resize-none rounded-2xl border border-input bg-background/70 px-4 py-3 text-base transition placeholder:text-muted-foreground/55 focus:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
 
@@ -2141,110 +2229,119 @@ function InputSection({
 
           {/* ── Plan Mode: removed — now in dedicated plan step after ingredients ── */}
 
-          {/* ── Recipe Type Preferences ── */}
-          {planMode === "single" && !preferences.trim() && (
-            <div className="space-y-2" data-noads="true">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                  <ChefHat className="size-4 text-chart-2" />
-                  {lang === "fr" ? "Type de recettes" : "Recipe types"}
+          <details className="rounded-2xl bg-muted/70 px-4 py-3">
+            <summary className="cursor-pointer list-none text-sm font-bold">
+              {lang === "fr"
+                ? "Affiner · type et envie"
+                : "Refine · type and craving"}
+            </summary>
+            <div className="mt-4 space-y-4">
+              {/* ── Recipe Type Preferences ── */}
+              {planMode === "single" && !preferences.trim() && (
+                <div className="space-y-2" data-noads="true">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                      <ChefHat className="size-4 text-chart-2" />
+                      {lang === "fr" ? "Type de recettes" : "Recipe types"}
+                    </label>
+                    {isAuthenticated && (
+                      <button
+                        type="button"
+                        onClick={onSavePreferences}
+                        className="text-xs text-primary hover:underline transition"
+                      >
+                        {prefsSaved
+                          ? lang === "fr"
+                            ? "✅ Sauvegardé !"
+                            : "✅ Saved!"
+                          : lang === "fr"
+                            ? "Sauvegarder mes préfs"
+                            : "Save preferences"}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground -mt-1">
+                    {lang === "fr"
+                      ? `Sélectionne les types que tu veux. ${recipeTypes.length} recette${recipeTypes.length > 1 ? "s" : ""} sera générée.`
+                      : `Select the types you want. ${recipeTypes.length} recipe${recipeTypes.length > 1 ? "s" : ""} will be generated.`}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      Object.entries(RECIPE_TYPE_CONFIG_T) as [
+                        RecipeTypeKey,
+                        (typeof RECIPE_TYPE_CONFIG_T)[RecipeTypeKey],
+                      ][]
+                    ).map(([key, cfg]) => {
+                      const isSelected = recipeTypes.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => onToggleRecipeType(key)}
+                          className={`flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-2.5 text-left transition-all ${
+                            isSelected
+                              ? cfg.color
+                              : "border-surface-border bg-background/50 text-muted-foreground hover:bg-surface-hover"
+                          }`}
+                        >
+                          <span className="text-xl shrink-0">{cfg.emoji}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold leading-tight">
+                              {cfg.label}
+                            </p>
+                            <p className="text-[10px] leading-tight opacity-70 truncate">
+                              {cfg.desc}
+                            </p>
+                          </div>
+                          {isSelected && (
+                            <Check className="size-3.5 shrink-0 opacity-80" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Une envie particulière ── */}
+              <div className="space-y-2">
+                <label
+                  htmlFor="preferences"
+                  className="text-sm font-semibold text-foreground flex items-center gap-1.5"
+                >
+                  <Sparkles className="size-4 text-chart-2" />
+                  {lang === "fr"
+                    ? "Une envie particulière ?"
+                    : "Any specific craving?"}
+                  <span className="text-muted-foreground font-normal text-xs">
+                    {lang === "fr"
+                      ? "(optionnel — génère 1 seule recette)"
+                      : "(optional — generates 1 recipe)"}
+                  </span>
                 </label>
-                {isAuthenticated && (
-                  <button
-                    type="button"
-                    onClick={onSavePreferences}
-                    className="text-xs text-primary hover:underline transition"
-                  >
-                    {prefsSaved
-                      ? lang === "fr"
-                        ? "✅ Sauvegardé !"
-                        : "✅ Saved!"
-                      : lang === "fr"
-                        ? "Sauvegarder mes préfs"
-                        : "Save preferences"}
-                  </button>
+                <input
+                  id="preferences"
+                  type="text"
+                  value={preferences}
+                  onChange={e => onPreferencesChange(e.target.value)}
+                  placeholder={
+                    lang === "fr"
+                      ? "Cuisine italienne, soupe rapide, comfort food…"
+                      : "Italian, quick soup, comfort food…"
+                  }
+                  className="h-12 w-full rounded-2xl border border-input bg-background/70 px-4 text-base transition placeholder:text-muted-foreground/55 focus:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                {preferences.trim() && (
+                  <p className="text-[11px] text-primary/70 flex items-center gap-1">
+                    <Sparkles className="size-3" />
+                    {lang === "fr"
+                      ? "1 recette personnalisée sera générée (les types ci-dessus sont ignorés)"
+                      : "1 custom recipe will be generated (types above are ignored)"}
+                  </p>
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground -mt-1">
-                {lang === "fr"
-                  ? `Sélectionne les types que tu veux. ${recipeTypes.length} recette${recipeTypes.length > 1 ? "s" : ""} sera générée.`
-                  : `Select the types you want. ${recipeTypes.length} recipe${recipeTypes.length > 1 ? "s" : ""} will be generated.`}
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  Object.entries(RECIPE_TYPE_CONFIG_T) as [
-                    RecipeTypeKey,
-                    (typeof RECIPE_TYPE_CONFIG_T)[RecipeTypeKey],
-                  ][]
-                ).map(([key, cfg]) => {
-                  const isSelected = recipeTypes.includes(key);
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => onToggleRecipeType(key)}
-                      className={`flex min-h-11 items-center gap-2 rounded-2xl border px-3 py-2.5 text-left transition-all ${
-                        isSelected
-                          ? cfg.color
-                          : "border-surface-border bg-background/50 text-muted-foreground hover:bg-surface-hover"
-                      }`}
-                    >
-                      <span className="text-xl shrink-0">{cfg.emoji}</span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold leading-tight">
-                          {cfg.label}
-                        </p>
-                        <p className="text-[10px] leading-tight opacity-70 truncate">
-                          {cfg.desc}
-                        </p>
-                      </div>
-                      {isSelected && (
-                        <Check className="size-3.5 shrink-0 opacity-80" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
-          )}
-
-          {/* ── Une envie particulière ── */}
-          <div className="space-y-2">
-            <label
-              htmlFor="preferences"
-              className="text-sm font-semibold text-foreground flex items-center gap-1.5"
-            >
-              <Sparkles className="size-4 text-chart-2" />
-              {lang === "fr"
-                ? "Une envie particulière ?"
-                : "Any specific craving?"}
-              <span className="text-muted-foreground font-normal text-xs">
-                {lang === "fr"
-                  ? "(optionnel — génère 1 seule recette)"
-                  : "(optional — generates 1 recipe)"}
-              </span>
-            </label>
-            <input
-              id="preferences"
-              type="text"
-              value={preferences}
-              onChange={e => onPreferencesChange(e.target.value)}
-              placeholder={
-                lang === "fr"
-                  ? "Cuisine italienne, soupe rapide, comfort food…"
-                  : "Italian, quick soup, comfort food…"
-              }
-              className="h-12 w-full rounded-2xl border border-input bg-background/70 px-4 text-base transition placeholder:text-muted-foreground/55 focus:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/30"
-            />
-            {preferences.trim() && (
-              <p className="text-[11px] text-primary/70 flex items-center gap-1">
-                <Sparkles className="size-3" />
-                {lang === "fr"
-                  ? "1 recette personnalisée sera générée (les types ci-dessus sont ignorés)"
-                  : "1 custom recipe will be generated (types above are ignored)"}
-              </p>
-            )}
-          </div>
+          </details>
 
           {/* Error */}
           {error && <AiStatusCard message={error} />}

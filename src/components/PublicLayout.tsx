@@ -5,7 +5,7 @@ export function PublicLayout() {
   return (
     <div className="min-h-dvh flex flex-col">
       <Header />
-      <main className="flex-1 flex flex-col">
+      <main className="omq-enter flex flex-1 flex-col">
         <Outlet />
       </main>
     </div>

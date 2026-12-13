@@ -1,6 +1,6 @@
 import { useQuery } from "convex/react";
 import { ArrowLeft, ChefHat, Clock, Sparkles, Users } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { api } from "../../convex/_generated/api";
@@ -46,6 +46,9 @@ export function RecipePage() {
     api.publicRecipes.getBySlug,
     slug ? { slug } : "skip",
   );
+  const [stepMode, setStepMode] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [checked, setChecked] = useState<Record<number, boolean>>({});
 
   usePageMeta(
     recipe
@@ -141,7 +144,7 @@ export function RecipePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-xl border-b border-surface-border">
+      <header className="omq-topbar sticky top-0 z-50 border-b backdrop-blur-xl">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
           <Link
             to="/recettes"
@@ -162,26 +165,28 @@ export function RecipePage() {
         </div>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 py-6 space-y-6">
-        <div className="aspect-[16/10] overflow-hidden rounded-[1.6rem] bg-muted shadow-warm">
+      <main className="mx-auto max-w-2xl space-y-6 px-4 py-6">
+        <div className="relative -mx-4 aspect-[4/5] overflow-hidden bg-[#100e0c] sm:mx-0 sm:rounded-[1.6rem]">
           {recipe.imageUrl ? (
             <img
               src={recipe.imageUrl}
               alt={recipe.name}
-              className="w-full h-full object-cover"
+              className="h-full w-full object-cover"
               loading="eager"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 to-primary/5">
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-primary/20 to-primary/5">
               <span className="text-6xl">🍽️</span>
             </div>
           )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent" />
+          <h1 className="absolute inset-x-0 bottom-0 px-5 pb-6 text-4xl leading-[0.95] text-white sm:text-5xl">
+            {recipe.name}
+          </h1>
         </div>
 
         <div className="space-y-3">
-          <h1 className="text-3xl leading-tight text-foreground sm:text-4xl">
-            {recipe.name}
-          </h1>
+          <h2 className="sr-only">{recipe.name}</h2>
           <p className="text-muted-foreground text-base leading-relaxed">
             {recipe.description}
           </p>
@@ -205,30 +210,90 @@ export function RecipePage() {
           </h2>
           <ul className="space-y-2">
             {recipe.ingredients.map((ing: string, i: number) => (
-              <li key={i} className="flex items-start gap-2 text-foreground/90">
-                <span className="mt-1.5 size-1.5 rounded-full bg-primary shrink-0" />
-                {ing}
+              <li key={i}>
+                <label className="flex items-start gap-2.5 text-foreground/90">
+                  <input
+                    type="checkbox"
+                    className="mt-1 size-4 accent-[var(--primary)]"
+                    checked={!!checked[i]}
+                    onChange={() =>
+                      setChecked(current => ({ ...current, [i]: !current[i] }))
+                    }
+                  />
+                  <span
+                    className={
+                      checked[i] ? "text-muted-foreground line-through" : ""
+                    }
+                  >
+                    {ing}
+                  </span>
+                </label>
               </li>
             ))}
           </ul>
         </section>
 
         <section className="space-y-3 rounded-[1.4rem] bg-warm p-5">
-          <h2 className="text-lg text-foreground">
-            📝 {lang === "fr" ? "Préparation" : "Instructions"}
-          </h2>
-          <ol className="space-y-4">
-            {recipe.steps.map((step: string, i: number) => (
-              <li key={i} className="flex gap-3">
-                <span className="shrink-0 flex items-center justify-center size-7 rounded-full bg-primary/10 text-primary font-bold text-sm">
-                  {i + 1}
-                </span>
-                <p className="text-foreground/90 leading-relaxed pt-0.5">
-                  {step}
-                </p>
-              </li>
-            ))}
-          </ol>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg text-foreground">
+              📝 {lang === "fr" ? "Préparation" : "Instructions"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setStepMode(value => !value)}
+              className="h-9 rounded-full bg-primary/10 px-3 text-xs font-bold text-primary"
+            >
+              {stepMode
+                ? lang === "fr"
+                  ? "Tout voir"
+                  : "See all"
+                : lang === "fr"
+                  ? "Pas à pas"
+                  : "Step by step"}
+            </button>
+          </div>
+          {stepMode ? (
+            <div className="space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                {lang === "fr" ? "Étape" : "Step"} {stepIndex + 1} /{" "}
+                {recipe.steps.length}
+              </p>
+              <p className="text-base leading-relaxed">
+                {recipe.steps[stepIndex]}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={stepIndex === 0}
+                  onClick={() => setStepIndex(index => index - 1)}
+                  className="h-11 flex-1 rounded-full border border-border text-sm font-bold disabled:opacity-40"
+                >
+                  {lang === "fr" ? "Précédent" : "Previous"}
+                </button>
+                <button
+                  type="button"
+                  disabled={stepIndex >= recipe.steps.length - 1}
+                  onClick={() => setStepIndex(index => index + 1)}
+                  className="h-11 flex-1 rounded-full bg-primary text-sm font-bold text-primary-foreground disabled:opacity-40"
+                >
+                  {lang === "fr" ? "Suivant" : "Next"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <ol className="space-y-4">
+              {recipe.steps.map((step: string, i: number) => (
+                <li key={i} className="flex gap-3">
+                  <span className="shrink-0 flex items-center justify-center size-7 rounded-full bg-primary/10 text-primary font-bold text-sm">
+                    {i + 1}
+                  </span>
+                  <p className="text-foreground/90 leading-relaxed pt-0.5">
+                    {step}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
 
         <section className="rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 border border-primary/20 p-6 text-center space-y-3">

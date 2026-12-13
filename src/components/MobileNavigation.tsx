@@ -37,8 +37,14 @@ export function MobileNavigation() {
           </Link>
         ))}
 
-        <Link to="/#ingredients" className="omq-mobile-nav__create" aria-label="Générer un repas">
-          <span className="omq-mobile-nav__create-icon"><ChefHat aria-hidden="true" /></span>
+        <Link
+          to="/#composer"
+          className="omq-mobile-nav__create"
+          aria-label="Générer un repas"
+        >
+          <span className="omq-mobile-nav__create-icon">
+            <ChefHat aria-hidden="true" />
+          </span>
           <span>Générer</span>
         </Link>
 
