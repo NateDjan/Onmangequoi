@@ -1771,10 +1771,15 @@ function InputSection({
                 ? ` · ${lang === "fr" ? heroPillar.fr : heroPillar.en}`
                 : ""}
             </p>
-            <h1 className="mt-3 max-w-[15rem] text-[2.7rem] leading-[0.92] text-white drop-shadow-lg sm:max-w-lg sm:text-6xl">
-              {lang === "fr"
-                ? "Qu'est-ce qu'il y a dans ton frigo ?"
-                : "What's in your fridge?"}
+            <h1 className="omq-hero-title mt-3 text-[2.15rem] text-white drop-shadow-lg sm:text-5xl lg:text-[3.4rem]">
+              {lang === "fr" ? (
+                <>
+                  <span className="whitespace-nowrap">Qu'est-ce</span> qu'il y a
+                  dans ton frigo ?
+                </>
+              ) : (
+                "What's in your fridge?"
+              )}
             </h1>
             <button
               type="button"
